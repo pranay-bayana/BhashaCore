@@ -1,6 +1,7 @@
 import React from 'react';
 import { useLanguage } from '@/localization/LanguageContext';
 import { LanguageCode, SUPPORTED_LANGUAGES } from '@/types/api';
+import { AnimatedNeuralBackground } from '@/components/ui/AnimatedNeuralBackground';
 import {
   ArrowRight,
   Sparkles,
@@ -69,8 +70,12 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
   const demo = HOME_DEMO[language];
 
   return (
-    <div className="space-y-20 sm:space-y-28 py-8 sm:py-16 animate-in fade-in duration-300">
-      {/* 1. HERO SECTION */}
+    <div className="relative min-h-screen overflow-hidden">
+      {/* 3D Animated Neural Environment Background */}
+      <AnimatedNeuralBackground />
+
+      <div className="relative z-10 space-y-20 sm:space-y-28 py-8 sm:py-16 animate-in fade-in duration-300">
+        {/* 1. HERO SECTION */}
       <section className="relative text-center max-w-4xl mx-auto px-4 space-y-6 sm:space-y-8">
         {/* Subtle pill tag */}
         <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full glass-elevated border border-accent-lime/30 text-xs font-semibold text-accent-lime shadow-sm">
@@ -272,5 +277,6 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
         </div>
       </section>
     </div>
-  );
+  </div>
+);
 };

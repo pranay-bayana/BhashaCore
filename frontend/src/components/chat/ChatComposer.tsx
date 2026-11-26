@@ -172,7 +172,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               type="button"
               onClick={onRetry}
               className="p-1.5 rounded-xl glass-subtle border border-border-subtle text-text-muted hover:text-text-primary hover:border-accent-lime/40 cursor-pointer active:scale-95 transition-all"
-              title="Retry last question"
+              title={t('chat_retry') || 'Retry last question'}
             >
               <RotateCcw className="w-3.5 h-3.5" />
             </button>
@@ -242,7 +242,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             type="button"
             disabled={isEffectivelyDisabled}
             className="p-2.5 rounded-2xl glass-subtle hover:bg-black/05 dark:hover:bg-white/10 text-text-muted hover:text-text-primary hover:border-accent-lime/30 cursor-pointer active:scale-95 transition-all shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
-            title="Voice input"
+            title={t('chat_voice') || 'Voice input'}
           >
             <Mic className="w-4 h-4" />
           </button>
@@ -254,7 +254,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
               type="button"
               onClick={onStop}
               className="w-10 h-10 rounded-2xl bg-red-500/20 border border-red-500/40 text-red-500 hover:bg-red-500/30 cursor-pointer active:scale-95 flex items-center justify-center transition-all shrink-0"
-              title="Stop generation"
+              title={t('chat_stop') || 'Stop generation'}
             >
               <Square className="w-4 h-4 fill-current" />
             </button>

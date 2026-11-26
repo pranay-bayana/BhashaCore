@@ -151,7 +151,8 @@ export const NotificationPopover: React.FC<NotificationPopoverProps> = ({
           <button
             onClick={onClose}
             className="p-1.5 rounded-lg hover:bg-black/05 dark:hover:bg-white/10 text-text-muted hover:text-text-primary transition-colors"
-            title="Close"
+            title={t('close') || 'Close'}
+            aria-label={t('close') || 'Close'}
           >
             <X className="w-3.5 h-3.5" />
           </button>

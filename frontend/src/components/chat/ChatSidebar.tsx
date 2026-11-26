@@ -164,14 +164,14 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
                     <button
                       onClick={(e) => handleSaveRename(e, c.id)}
                       className="p-1 rounded text-accent-lime hover:bg-accent-lime/10"
-                      title="Save"
+                      title={t('btn_save') || 'Save'}
                     >
                       <Check className="w-3 h-3" />
                     </button>
                     <button
                       onClick={handleCancelRename}
                       className="p-1 rounded text-text-muted hover:bg-black/10 dark:hover:bg-white/10"
-                      title="Cancel"
+                      title={t('btn_cancel') || 'Cancel'}
                     >
                       <X className="w-3 h-3" />
                     </button>
@@ -181,14 +181,14 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
                     <button
                       onClick={(e) => handleStartRename(e, c)}
                       className="p-1 rounded text-text-muted hover:text-text-primary hover:bg-black/05 dark:hover:bg-white/10"
-                      title="Rename"
+                      title={t('auth_rename') || 'Rename'}
                     >
                       <Edit2 className="w-3 h-3" />
                     </button>
                     <button
                       onClick={(e) => handleDelete(e, c.id)}
                       className="p-1 rounded text-text-muted hover:text-red-500 hover:bg-red-500/10"
-                      title="Delete"
+                      title={t('auth_delete') || 'Delete'}
                     >
                       <Trash2 className="w-3 h-3" />
                     </button>
@@ -212,7 +212,7 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
           </div>
           <div>
             <div className="font-bold text-sm text-text-primary tracking-tight">BhashaCore</div>
-            <div className="text-[10px] text-text-muted tracking-wide uppercase font-medium">multilingual RAG</div>
+            <div className="text-[10px] text-text-muted tracking-wide uppercase font-medium">{t('brand_subtitle') || 'multilingual RAG'}</div>
           </div>
         </div>
 
@@ -220,7 +220,7 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
           id="chatSidebarCollapseBtn"
           onClick={onToggleCollapse}
           className="hidden md:flex p-1.5 rounded-xl glass-subtle hover:bg-black/05 dark:hover:bg-white/10 text-text-secondary hover:text-accent-lime hover:border-accent-lime/40 cursor-pointer active:scale-95 transition-all border border-border-subtle"
-          title="Collapse sidebar"
+          title={t('chat_collapse_sidebar') || 'Collapse sidebar'}
         >
           <ChevronLeft className="w-4 h-4" />
         </button>
@@ -357,7 +357,7 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
             <button
               onClick={onOpenSettings}
               className="p-1 rounded-lg hover:bg-black/05 dark:hover:bg-white/10 text-text-muted hover:text-text-primary transition-colors"
-              title="Settings"
+              title={t('auth_settings') || 'Settings'}
             >
               <Settings className="w-3.5 h-3.5" />
             </button>
@@ -394,7 +394,7 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
           id="chatSidebarReopenBtn"
           onClick={onToggleCollapse}
           className="hidden md:flex fixed top-20 left-4 z-40 p-2.5 rounded-xl glass-elevated border border-border-subtle hover:border-accent-lime/50 text-accent-lime shadow-glass-md hover:scale-105 active:scale-95 cursor-pointer transition-all"
-          title="Open conversations sidebar"
+          title={t('chat_open_sidebar') || 'Open conversations sidebar'}
         >
           <ChevronRight className="w-4 h-4" />
         </button>

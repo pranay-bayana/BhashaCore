@@ -206,3 +206,4 @@ To verify that findings reflect fundamental language properties rather than quir
 1. **Mandatory Transliteration Preprocessing:** Implement a dual-retrieval transliteration bridge (e.g., IndicXlit or BhashaCore's dual ITRANS bridge) prior to querying native-script document stores.
 2. **Morphology-Aware Stemming for Dravidian Scripts:** Standard whitespace tokenization is insufficient for Tamil, Kannada, Telugu, and Malayalam. Employ subword indexing or 5-character stem augmentation.
 3. **Explicit Cross-Lingual Prompt Directives:** Prevent language drift during cross-lingual synthesis by injecting mandatory target-language instructions into system prompts.
+

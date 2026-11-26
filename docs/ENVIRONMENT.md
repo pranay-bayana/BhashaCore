@@ -109,3 +109,4 @@ SARVAM_BASE_URL=https://api.sarvam.ai/v1
 2. Create a Serverless Redis database in your closest region.
 3. In the database details, copy the `rediss://...` connection string under **REST / Connection Strings**.
 4. Assign to `REDIS_URL`.
+

@@ -9,6 +9,7 @@ import { ResearchPage } from '@/pages/ResearchPage';
 import { AboutPage } from '@/pages/AboutPage';
 import { AuthModal } from '@/pages/AuthModal';
 import { BhashaCoreGuide } from '@/components/guide/BhashaCoreGuide';
+import { WelcomeCelebration } from '@/components/ui/WelcomeCelebration';
 import { fetchUserSession, authLogout } from '@/services/api';
 
 function getRouteFromPath(pathname: string): string {
@@ -41,6 +42,10 @@ export const App: React.FC = () => {
 
   const [user, setUser] = useState<{ name: string; email: string } | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [welcomeCelebration, setWelcomeCelebration] = useState<{ active: boolean; userName: string }>({
+    active: false,
+    userName: '',
+  });
 
   useEffect(() => {
     // Check user session
@@ -121,10 +126,21 @@ export const App: React.FC = () => {
       <AuthModal
         isOpen={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
-        onSuccess={(u) => setUser(u)}
+        onSuccess={(u) => {
+          setUser(u);
+          setWelcomeCelebration({ active: true, userName: u.name });
+        }}
       />
 
-      {/* 6. Dedicated BhashaCore Application Guide Assistant */}
+      {/* 6. Post-Login Welcome Celebration Animation */}
+      {welcomeCelebration.active && (
+        <WelcomeCelebration
+          userName={welcomeCelebration.userName}
+          onComplete={() => setWelcomeCelebration({ active: false, userName: '' })}
+        />
+      )}
+
+      {/* 7. Dedicated BhashaCore Application Guide Assistant */}
       <BhashaCoreGuide
         onNavigate={handleNavigate}
         onOpenAuthModal={() => setAuthModalOpen(true)}

@@ -526,3 +526,4 @@ Performs database ping (`SELECT 1`) and verifies accessibility of all six BM25 k
 }
 ```
 - **Error Response `503 Service Unavailable`:** Returned if database connection fails or any language pool is unreadable.
+

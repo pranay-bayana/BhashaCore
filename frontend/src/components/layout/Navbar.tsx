@@ -83,7 +83,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   BhashaCore
                 </span>
                 <span className="text-[10px] text-text-muted tracking-wider uppercase font-medium">
-                  {t('home_badge') || 'Multilingual AI Research'}
+                  {t('nav_brand_subtitle') || t('home_badge') || 'Multilingual AI Research Platform'}
                 </span>
               </div>
             </button>
@@ -197,7 +197,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           <div className="relative" ref={langRef}>
             <select
               id="interfaceLangSelect"
-              aria-label="Interface Language Select"
+              aria-label={t('nav_language_select') || 'Select Interface Language'}
               style={{ position: 'absolute', opacity: 0, pointerEvents: 'none', width: '1px', height: '1px' }}
               value={language}
               onChange={(e) => setLanguage(e.target.value as any)}
@@ -210,9 +210,11 @@ export const Navbar: React.FC<NavbarProps> = ({
               <option value="ml">ml</option>
             </select>
             <button
+              id="interfaceLangBtn"
               onClick={() => setLangDropdownOpen(!langDropdownOpen)}
               className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 rounded-full glass-subtle hover:bg-black/05 dark:hover:bg-white/10 text-xs font-medium text-text-primary transition-all duration-150 border border-border-subtle"
-              aria-label="Select Interface Language"
+              aria-label={t('nav_language_select') || 'Select Interface Language'}
+              title={t('nav_language_select') || 'Select Interface Language'}
             >
               <Globe className="w-3.5 h-3.5 text-accent-lime shrink-0" />
               <span className="hidden sm:inline">{LANGUAGE_DISPLAY_NAMES[language]?.native || language}</span>
@@ -329,6 +331,8 @@ export const Navbar: React.FC<NavbarProps> = ({
           <button
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
             className="md:hidden w-9 h-9 rounded-full glass-subtle hover:bg-black/05 dark:hover:bg-white/10 flex items-center justify-center text-text-secondary hover:text-text-primary transition-colors"
+            title={mobileMenuOpen ? (t('nav_close_menu') || 'Close menu') : (t('nav_open_menu') || 'Open menu')}
+            aria-label={mobileMenuOpen ? (t('nav_close_menu') || 'Close menu') : (t('nav_open_menu') || 'Open menu')}
           >
             {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
           </button>
@@ -338,6 +342,17 @@ export const Navbar: React.FC<NavbarProps> = ({
       {/* Mobile Drawer Menu */}
       {mobileMenuOpen && (
         <div className="md:hidden glass-elevated border-b border-border-subtle px-4 py-4 space-y-2 animate-in slide-in-from-top duration-200">
+          <div className="flex items-center gap-2.5 px-3 py-1 border-b border-border-subtle pb-3 mb-2">
+            <div className="w-7 h-7 rounded-xl bg-gradient-to-br from-[#B7FF72] to-[#36D69A] flex items-center justify-center text-[#050706] font-extrabold text-sm shadow-sm">
+              B
+            </div>
+            <div className="flex flex-col">
+              <span className="font-bold text-sm text-text-primary tracking-tight">BhashaCore</span>
+              <span className="text-[10px] text-text-muted tracking-wider uppercase font-medium">
+                {t('nav_brand_subtitle') || t('home_badge') || 'Multilingual AI Research Platform'}
+              </span>
+            </div>
+          </div>
           <button
             onClick={() => { onNavigate('home'); setMobileMenuOpen(false); }}
             className="w-full text-left px-3 py-2 rounded-xl text-sm font-medium text-text-primary hover:bg-black/05 dark:hover:bg-white/05"

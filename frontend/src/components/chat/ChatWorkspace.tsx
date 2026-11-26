@@ -1,6 +1,7 @@
 import React, { useRef, useEffect, useState } from 'react';
 import { useLanguage } from '@/localization/LanguageContext';
 import { ChatMessage, SUPPORTED_LANGUAGES } from '@/types/api';
+import { AIThinkingOrb } from '@/components/ui/AIThinkingOrb';
 import {
   Globe,
   Sparkles,
@@ -85,7 +86,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
               id="chatSidebarToggleBtn"
               onClick={onToggleSidebar}
               className="p-1.5 rounded-lg glass-subtle hover:bg-black/05 dark:hover:bg-white/10 text-text-secondary hover:text-text-primary transition-colors border border-border-subtle"
-              title="Toggle conversation sidebar"
+              title={t('chat_toggle_sidebar') || 'Toggle conversation sidebar'}
             >
               <MessageSquare className="w-4 h-4 text-accent-lime" />
             </button>
@@ -226,7 +227,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                 return (
                   <div key={index} className="msg user flex justify-end">
                     <div className="max-w-[85%] sm:max-w-[75%] rounded-2xl rounded-tr-sm bg-accent-lime-surface border border-accent-lime/30 text-text-primary px-4 py-3 text-sm leading-relaxed shadow-sm">
-                      <div className="text-xs text-text-secondary font-medium mb-1">You</div>
+                      <div className="text-xs text-text-secondary font-medium mb-1">{t('chat_you') || 'You'}</div>
                       <div className="whitespace-pre-wrap">{msg.content}</div>
                     </div>
                   </div>
@@ -257,13 +258,17 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                       )}
                     </div>
 
-                    {/* Answer Text Body */}
-                    <div className="answer-text text-sm leading-relaxed text-text-primary whitespace-pre-wrap font-sans">
-                      {msg.content}
-                      {isStreaming && index === messages.length - 1 && (
-                        <span className="inline-block w-1.5 h-4 bg-accent-lime ml-1 animate-pulse align-middle" />
-                      )}
-                    </div>
+                    {/* Answer Text Body or 3D AI Thinking Animation */}
+                    {isStreaming && index === messages.length - 1 && !msg.content ? (
+                      <AIThinkingOrb status={msg.status} />
+                    ) : (
+                      <div className="answer-text text-sm leading-relaxed text-text-primary whitespace-pre-wrap font-sans">
+                        {msg.content}
+                        {isStreaming && index === messages.length - 1 && (
+                          <span className="inline-block w-1.5 h-4 bg-accent-lime ml-1 animate-pulse align-middle" />
+                        )}
+                      </div>
+                    )}
 
                     {/* Integrated Sources / Citations Accordion */}
                     {hasCitations && (
@@ -320,17 +325,17 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                           type="button"
                           onClick={() => handleCopy(msg.content, `msg-${index}`)}
                           className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg hover:bg-black/05 dark:hover:bg-white/[0.06] hover:text-text-primary transition-colors text-xs"
-                          title="Copy answer"
+                          title={t('chat_copy_tooltip') || 'Copy answer'}
                         >
                           {copiedId === `msg-${index}` ? (
                             <>
                               <Check className="w-3 h-3 text-accent-emerald" />
-                              <span className="text-accent-emerald font-medium">Copied</span>
+                              <span className="text-accent-emerald font-medium">{t('chat_copied') || 'Copied'}</span>
                             </>
                           ) : (
                             <>
                               <Copy className="w-3 h-3" />
-                              <span>Copy</span>
+                              <span>{t('chat_copy') || 'Copy'}</span>
                             </>
                           )}
                         </button>

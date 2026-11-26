@@ -35,3 +35,23 @@ export interface GuideMessage {
     label: string;
   };
 }
+
+export interface GuideUILabels {
+  title: string;
+  subtitle: string;
+  badge: string;
+  placeholder: string;
+  needHelp: string;
+  restartTooltip: string;
+  closeTooltip: string;
+  sendTooltip: string;
+  languageSelectTitle: string;
+  autoSync: string;
+  categoriesLabel: string;
+  quickQuestionsLabel: string;
+  readyStatus: string;
+  clearChat: string;
+  dragHint: string;
+}
+
+
