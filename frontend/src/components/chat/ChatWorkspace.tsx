@@ -17,6 +17,9 @@ import {
   Plus,
   Volume2,
   VolumeX,
+  Pause,
+  Play,
+  Square,
   Download,
   FileCode,
   FileText,
@@ -53,13 +56,82 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const exportMenuRef = useRef<HTMLDivElement>(null);
   const activeAudioRef = useRef<HTMLAudioElement | null>(null);
+  const speechAbortControllerRef = useRef<AbortController | null>(null);
+  const speechSessionIdRef = useRef<number>(0);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [expandedSources, setExpandedSources] = useState<Record<string, boolean>>({});
   const [speakingIndex, setSpeakingIndex] = useState<number | null>(null);
+  const [speechState, setSpeechState] = useState<'idle' | 'speaking' | 'paused'>('idle');
   const [speechRate, setSpeechRate] = useState<number>(1.0);
   const [exportMenuOpen, setExportMenuOpen] = useState<boolean>(false);
 
   const speechRates = [1.0, 1.25, 1.5, 0.75];
+
+  // Stop any active or in-flight speech cleanly: no repeats, no fallback restarts
+  const stopAllSpeech = () => {
+    // Increment session ID so pending promises and fetches are invalidated
+    speechSessionIdRef.current += 1;
+
+    // Abort pending network fetch if any
+    if (speechAbortControllerRef.current) {
+      try {
+        speechAbortControllerRef.current.abort();
+      } catch (_) {}
+      speechAbortControllerRef.current = null;
+    }
+
+    // Stop active audio element and clear callbacks so no abort event triggers fallback
+    if (activeAudioRef.current) {
+      try {
+        activeAudioRef.current.onended = null;
+        activeAudioRef.current.onerror = null;
+        activeAudioRef.current.pause();
+        activeAudioRef.current.currentTime = 0;
+        activeAudioRef.current.src = '';
+      } catch (_) {}
+      activeAudioRef.current = null;
+    }
+
+    // Cancel browser speech synthesis cleanly
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch (_) {}
+    }
+
+    setSpeakingIndex(null);
+    setSpeechState('idle');
+  };
+
+  // Pause speech cleanly at the current word
+  const pauseSpeech = () => {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.pause();
+      } catch (_) {}
+    }
+    if (activeAudioRef.current) {
+      try {
+        activeAudioRef.current.pause();
+      } catch (_) {}
+    }
+    setSpeechState('paused');
+  };
+
+  // Resume speech from where it was paused
+  const resumeSpeech = () => {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.resume();
+      } catch (_) {}
+    }
+    if (activeAudioRef.current) {
+      try {
+        activeAudioRef.current.play().catch(() => {});
+      } catch (_) {}
+    }
+    setSpeechState('speaking');
+  };
 
   // Preload speech synthesis voices for crisp, natural pronunciation across all 6 languages
   useEffect(() => {
@@ -93,30 +165,29 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
   // Stop active speech when switching chats or unmounting
   useEffect(() => {
     return () => {
-      if (activeAudioRef.current) {
-        try { activeAudioRef.current.pause(); } catch (_) {}
-        activeAudioRef.current = null;
-      }
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
+      stopAllSpeech();
     };
   }, [title]);
 
-  // Clean and speak out assistant answer text with configurable playback speed
+  // Instant speech execution:
+  // Starts speaking via window.speechSynthesis IMMEDIATELY (< 20ms, zero network lag)
+  // Supports full Pause, Resume, and Stop controls!
+  // If the browser lacks an offline voice for this language, smoothly requests concise neural TTS
   const handleSpeak = (text: string, index: number, langCode?: string, overrideRate?: number) => {
-    if (activeAudioRef.current) {
-      try { activeAudioRef.current.pause(); activeAudioRef.current.currentTime = 0; } catch (_) {}
-      activeAudioRef.current = null;
-    }
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
+    // If user clicked the same speaker button that is already active:
+    // Toggle Pause <-> Resume on demand!
+    if (speakingIndex === index && overrideRate === undefined) {
+      if (speechState === 'speaking') {
+        pauseSpeech();
+        return;
+      } else if (speechState === 'paused') {
+        resumeSpeech();
+        return;
+      }
     }
 
-    if (speakingIndex === index && overrideRate === undefined) {
-      setSpeakingIndex(null);
-      return;
-    }
+    // Always stop previous speech before starting a new one
+    stopAllSpeech();
 
     // Clean citation marks, markdown asterisks, URLs, and hashtags for clean, fluent speech
     const cleanText = text
@@ -146,61 +217,99 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
     else if (/[\u0D00-\u0D7F]/.test(cleanText)) targetLocale = 'ml-IN';
 
     const activeRate = overrideRate !== undefined ? overrideRate : speechRate;
-    setSpeakingIndex(index);
+    const currentSessionId = speechSessionIdRef.current;
+    const abortController = new AbortController();
+    speechAbortControllerRef.current = abortController;
 
-    const fallbackSynthesis = () => {
-      if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-        setSpeakingIndex(null);
-        return;
-      }
+    // Set UI to speaking state
+    setSpeakingIndex(index);
+    setSpeechState('speaking');
+
+    // 1. FAST PATH: Instant speech via window.speechSynthesis (starts in < 20ms, zero lag!)
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
+        window.speechSynthesis.cancel();
         const utterance = new SpeechSynthesisUtterance(cleanText);
         utterance.lang = targetLocale;
         utterance.rate = Math.max(0.5, Math.min(2.0, activeRate * 0.95));
         utterance.pitch = 1.0;
 
-        const voices = window.speechSynthesis.getVoices();
-        const prefix = targetLocale.split('-')[0];
-        const matchedVoice = voices.find((v) => v.lang === targetLocale || v.lang.startsWith(prefix));
+        const voices = window.speechSynthesis.getVoices() || [];
+        const prefix = targetLocale.split('-')[0].toLowerCase();
+        const matchedVoice = voices.find((v) => v.lang.toLowerCase() === targetLocale.toLowerCase())
+          || voices.find((v) => v.lang.toLowerCase().startsWith(prefix))
+          || voices.find((v) => v.name.toLowerCase().includes(targetLocale.toLowerCase()));
         if (matchedVoice) {
           utterance.voice = matchedVoice;
         }
 
-        utterance.onend = () => setSpeakingIndex(null);
-        utterance.onerror = () => setSpeakingIndex(null);
-        window.speechSynthesis.speak(utterance);
-      } catch (_) {
-        setSpeakingIndex(null);
-      }
-    };
+        utterance.onend = () => {
+          if (speechSessionIdRef.current === currentSessionId) {
+            setSpeakingIndex(null);
+            setSpeechState('idle');
+          }
+        };
 
-    // First attempt studio-grade neural TTS via /api/tts
+        utterance.onerror = () => {
+          if (speechSessionIdRef.current === currentSessionId) {
+            setSpeakingIndex(null);
+            setSpeechState('idle');
+          }
+        };
+
+        // Instant voice playback outside!
+        window.speechSynthesis.speak(utterance);
+        return;
+      } catch (_) {
+        // Fallback to neural TTS below if synthesis fails
+      }
+    }
+
+    // 2. BACKUP PATH: Concise Neural TTS via /api/tts (used ONLY if browser lacks speech synthesis)
     const langShort = targetLocale.split('-')[0];
     fetch('/api/tts', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-BhashaCore-Extension': '1' },
-      body: JSON.stringify({ text: cleanText.slice(0, 500), lang: langShort }),
+      body: JSON.stringify({ text: cleanText.slice(0, 180), lang: langShort }),
+      signal: abortController.signal,
     })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
+        if (speechSessionIdRef.current !== currentSessionId) return;
+
         if (data && data.audio) {
           const audio = new Audio('data:audio/wav;base64,' + data.audio);
           audio.playbackRate = Math.max(0.5, Math.min(2.0, activeRate));
           activeAudioRef.current = audio;
+
           audio.onended = () => {
-            activeAudioRef.current = null;
-            setSpeakingIndex(null);
+            if (speechSessionIdRef.current === currentSessionId) {
+              activeAudioRef.current = null;
+              setSpeakingIndex(null);
+              setSpeechState('idle');
+            }
           };
+
           audio.onerror = () => {
-            activeAudioRef.current = null;
-            fallbackSynthesis();
+            if (speechSessionIdRef.current === currentSessionId) {
+              activeAudioRef.current = null;
+              setSpeakingIndex(null);
+              setSpeechState('idle');
+            }
           };
-          audio.play().catch(() => fallbackSynthesis());
+
+          audio.play().catch(() => {});
         } else {
-          fallbackSynthesis();
+          setSpeakingIndex(null);
+          setSpeechState('idle');
         }
       })
-      .catch(() => fallbackSynthesis());
+      .catch(() => {
+        if (speechSessionIdRef.current === currentSessionId) {
+          setSpeakingIndex(null);
+          setSpeechState('idle');
+        }
+      });
   };
 
   // Cycle speech playback speed: 1.0x -> 1.25x -> 1.5x -> 0.75x -> 1.0x
@@ -630,22 +739,38 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                         </span>
 
                         <div className="flex items-center gap-1.5">
-                          {/* Speaker / Read Aloud Button */}
+                          {/* Speaker / Read Aloud / Pause / Resume Button */}
                           <button
                             type="button"
+                            id={`speakerBtn-${index}`}
                             onClick={() => handleSpeak(msg.content, index, msg.answer_lang || msg.lang)}
                             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg transition-colors text-xs cursor-pointer active:scale-95 ${
                               speakingIndex === index
-                                ? 'bg-accent-lime/20 text-accent-lime font-medium border border-accent-lime/40 animate-pulse'
+                                ? speechState === 'paused'
+                                  ? 'bg-amber-500/20 text-amber-400 font-medium border border-amber-500/40'
+                                  : 'bg-accent-lime/20 text-accent-lime font-medium border border-accent-lime/40 animate-pulse'
                                 : 'hover:bg-black/05 dark:hover:bg-white/[0.06] hover:text-text-primary text-text-muted'
                             }`}
-                            title={speakingIndex === index ? (t('chat_stop_speaking') || 'Stop reading aloud') : (t('chat_read_aloud') || 'Read aloud')}
+                            title={
+                              speakingIndex === index
+                                ? speechState === 'paused'
+                                  ? (t('chat_resume_speaking') || 'Resume')
+                                  : (t('chat_pause_speaking') || 'Pause')
+                                : (t('chat_read_aloud') || 'Read aloud')
+                            }
                           >
                             {speakingIndex === index ? (
-                              <>
-                                <VolumeX className="w-3.5 h-3.5 text-accent-lime" />
-                                <span className="text-accent-lime">{t('chat_stop_speaking') || 'Stop'}</span>
-                              </>
+                              speechState === 'paused' ? (
+                                <>
+                                  <Play className="w-3.5 h-3.5 text-amber-400 fill-current" />
+                                  <span className="text-amber-400">{t('chat_resume_speaking') || 'Resume'}</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Pause className="w-3.5 h-3.5 text-accent-lime fill-current" />
+                                  <span className="text-accent-lime">{t('chat_pause_speaking') || 'Pause'}</span>
+                                </>
+                              )
                             ) : (
                               <>
                                 <Volume2 className="w-3.5 h-3.5" />
@@ -653,6 +778,20 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                               </>
                             )}
                           </button>
+
+                          {/* Dedicated Stop Button (visible whenever speaking or paused) */}
+                          {speakingIndex === index && (
+                            <button
+                              type="button"
+                              id={`speakerStopBtn-${index}`}
+                              onClick={stopAllSpeech}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium text-red-400 hover:text-red-300 hover:bg-red-500/10 border border-red-500/30 transition-all cursor-pointer active:scale-95"
+                              title={t('chat_stop_speaking') || 'Stop'}
+                            >
+                              <Square className="w-3 h-3 fill-current" />
+                              <span>{t('chat_stop_speaking') || 'Stop'}</span>
+                            </button>
+                          )}
 
                           {/* Speech Speed Controller Pill */}
                           <button

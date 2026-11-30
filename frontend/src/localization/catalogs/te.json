@@ -488,6 +488,8 @@
   "status_thinking": "BhashaCore ఆలోచిస్తోంది...",
   "ai_thinking_aria": "AI ఆలోచిస్తోంది మరియు మీ ప్రశ్నను ప్రాసెస్ చేస్తోంది",
   "chat_read_aloud": "వినండి",
+  "chat_pause_speaking": "పాజ్ చేయండి",
+  "chat_resume_speaking": "పునఃప్రారంభించండి",
   "chat_stop_speaking": "ఆపండి",
   "chat_listening": "వింటున్నాము... మీ భాషలో మాట్లాడండి",
   "chat_attach_file": "పత్రాన్ని జతచేయండి",

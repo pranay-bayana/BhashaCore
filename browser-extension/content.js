@@ -258,20 +258,40 @@
     const host = document.createElement('div'); host.dataset.bhashacoreTranslator = 'true';
     host.style.cssText = 'position:fixed;right:18px;bottom:18px;z-index:2147483647';
     const shadow = host.attachShadow({ mode: 'open' });
-    shadow.innerHTML = `<style>button,select{font:13px system-ui;color:#ecfdf5;background:#09251d;border:1px solid #35e897;border-radius:9px;padding:8px}button{cursor:pointer}#box{display:flex;gap:6px;align-items:center;padding:7px;background:#071812;border-radius:12px;box-shadow:0 8px 24px #0008}</style><div id="box"><select aria-label="Translation language"><option value="en">English</option><option value="hi">हिन्दी</option><option value="te">తెలుగు</option><option value="ta">தமிழ்</option><option value="kn">ಕನ್ನಡ</option><option value="ml">മലയാളം</option></select><button id="speak" title="Read page aloud">🔊</button><button id="restore">Restore</button><button id="close" aria-label="Close translator">×</button></div>`;
+    shadow.innerHTML = `<style>button,select{font:13px system-ui;color:#ecfdf5;background:#09251d;border:1px solid #35e897;border-radius:9px;padding:8px}button{cursor:pointer}#box{display:flex;gap:6px;align-items:center;padding:7px;background:#071812;border-radius:12px;box-shadow:0 8px 24px #0008}</style><div id="box"><select aria-label="Translation language"><option value="en">English</option><option value="hi">हिन्दी</option><option value="te">తెలుగు</option><option value="ta">தமிழ்</option><option value="kn">ಕನ್ನಡ</option><option value="ml">മലയാളം</option></select><button id="speak" title="Read page aloud">🔊</button><button id="stop" title="Stop reading" style="display:none">⏹️</button><button id="restore">Restore</button><button id="close" aria-label="Close translator">×</button></div>`;
     const select = shadow.querySelector('select'); select.value = state.targetLang || 'hi';
     select.addEventListener('change', () => translate(select.value));
     shadow.querySelector('#restore').addEventListener('click', restore);
     const speakBtn = shadow.querySelector('#speak');
-    let isSpeaking = false;
-    speakBtn.addEventListener('click', () => {
-      if (isSpeaking) {
-        speakText('', state.targetLang || 'hi');
-        isSpeaking = false;
+    const stopBtn = shadow.querySelector('#stop');
+
+    function updateFloatingSpeakUI(s) {
+      if (!speakBtn) return;
+      if (s === 'speaking') {
+        speakBtn.textContent = '⏸️';
+        speakBtn.title = 'Pause reading';
+        if (stopBtn) stopBtn.style.display = 'inline-block';
+      } else if (s === 'paused') {
+        speakBtn.textContent = '▶️';
+        speakBtn.title = 'Resume reading';
+        if (stopBtn) stopBtn.style.display = 'inline-block';
+      } else {
         speakBtn.textContent = '🔊';
         speakBtn.title = 'Read page aloud';
+        if (stopBtn) stopBtn.style.display = 'none';
+      }
+    }
+
+    speakBtn.addEventListener('click', () => {
+      if (speechState === 'speaking') {
+        pauseSpeech(updateFloatingSpeakUI);
         return;
       }
+      if (speechState === 'paused') {
+        resumeSpeech(updateFloatingSpeakUI);
+        return;
+      }
+
       // Gathers readable content: selected text if any, or main page headings and paragraphs
       const sel = window.getSelection()?.toString().trim();
       let textToSpeak = sel;
@@ -287,15 +307,14 @@
       }
       if (!textToSpeak) return;
 
-      speakBtn.textContent = '⏹️';
-      speakBtn.title = 'Stop reading';
-      isSpeaking = true;
-      speakText(textToSpeak, state.targetLang || 'hi', (playing) => {
-        isSpeaking = playing;
-        speakBtn.textContent = playing ? '⏹️' : '🔊';
-        speakBtn.title = playing ? 'Stop reading' : 'Read page aloud';
-      });
+      speakText(textToSpeak, state.targetLang || 'hi', updateFloatingSpeakUI);
     });
+
+    if (stopBtn) {
+      stopBtn.addEventListener('click', () => {
+        stopAllSpeech(updateFloatingSpeakUI);
+      });
+    }
     shadow.querySelector('#close').addEventListener('click', () => floating(false));
     // Drag only from the control's empty surface; buttons and the selector
     // retain their normal accessible click/touch behavior.
@@ -323,34 +342,84 @@
   };
 
   let activeAudio = null;
+  let speechSessionId = 0;
+  let speechAbortController = null;
+  let speechState = 'idle'; // 'idle' | 'speaking' | 'paused'
 
-  async function speakText(text, lang, onStateChange) {
-    // 1. Cancel / stop active audio or speech synthesis
+  function stopAllSpeech(onStateChange) {
+    speechSessionId += 1;
+    speechState = 'idle';
+    if (speechAbortController) {
+      try { speechAbortController.abort(); } catch (_) {}
+      speechAbortController = null;
+    }
     if (activeAudio) {
-      try { activeAudio.pause(); activeAudio.currentTime = 0; } catch (_) {}
+      try {
+        activeAudio.onended = null;
+        activeAudio.onerror = null;
+        activeAudio.pause();
+        activeAudio.currentTime = 0;
+        activeAudio.src = '';
+      } catch (_) {}
       activeAudio = null;
     }
     if (typeof window !== 'undefined' && window.speechSynthesis) {
       try { window.speechSynthesis.cancel(); } catch (_) {}
     }
+    if (onStateChange) onStateChange('idle');
+  }
 
+  function pauseSpeech(onStateChange) {
+    if (speechState !== 'speaking') return;
+    speechState = 'paused';
+    if (activeAudio) {
+      try { activeAudio.pause(); } catch (_) {}
+    } else if (typeof window !== 'undefined' && window.speechSynthesis) {
+      try { window.speechSynthesis.pause(); } catch (_) {}
+    }
+    if (onStateChange) onStateChange('paused');
+  }
+
+  function resumeSpeech(onStateChange) {
+    if (speechState !== 'paused') return;
+    speechState = 'speaking';
+    if (activeAudio) {
+      try { activeAudio.play(); } catch (_) {}
+    } else if (typeof window !== 'undefined' && window.speechSynthesis) {
+      try { window.speechSynthesis.resume(); } catch (_) {}
+    }
+    if (onStateChange) onStateChange('speaking');
+  }
+
+  async function speakText(text, lang, onStateChange) {
     const clean = (text || '').replace(/\[\d+\]/g, '').replace(/[*_#`~>]/g, '').trim();
     if (!clean) {
-      if (onStateChange) onStateChange(false);
+      stopAllSpeech(onStateChange);
       return;
     }
 
-    if (onStateChange) onStateChange(true);
+    // Always stop any previous speech cleanly before starting a new one
+    stopAllSpeech();
 
-    const targetLocale = LANG_TO_LOCALE[lang] || 'en-IN';
+    speechSessionId += 1;
+    const currentSession = speechSessionId;
+    const abortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    speechAbortController = abortController;
+    speechState = 'speaking';
 
-    // Helper for fallback Web Speech API synthesis
-    const fallbackSpeech = () => {
-      if (typeof window === 'undefined' || !window.speechSynthesis) {
-        if (onStateChange) onStateChange(false);
-        return;
-      }
+    if (onStateChange) onStateChange('speaking');
+
+    let targetLocale = LANG_TO_LOCALE[lang] || 'en-IN';
+    if (/[\u0900-\u097F]/.test(clean)) targetLocale = 'hi-IN';
+    else if (/[\u0C00-\u0C7F]/.test(clean)) targetLocale = 'te-IN';
+    else if (/[\u0B80-\u0BFF]/.test(clean)) targetLocale = 'ta-IN';
+    else if (/[\u0C80-\u0CFF]/.test(clean)) targetLocale = 'kn-IN';
+    else if (/[\u0D00-\u0D7F]/.test(clean)) targetLocale = 'ml-IN';
+
+    // 1. FAST PATH (< 20ms): Instant speech via window.speechSynthesis (starts with zero network lag!)
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
+        window.speechSynthesis.cancel();
         const utterance = new SpeechSynthesisUtterance(clean);
         utterance.lang = targetLocale;
         utterance.rate = 0.95;
@@ -364,15 +433,28 @@
         if (matchedVoice) {
           utterance.voice = matchedVoice;
         }
-        utterance.onend = () => { if (onStateChange) onStateChange(false); };
-        utterance.onerror = () => { if (onStateChange) onStateChange(false); };
-        window.speechSynthesis.speak(utterance);
-      } catch (_) {
-        if (onStateChange) onStateChange(false);
-      }
-    };
 
-    // 2. First attempt high-fidelity Neural TTS via background service worker or direct fetch
+        utterance.onend = () => {
+          if (speechSessionId === currentSession) {
+            speechState = 'idle';
+            if (onStateChange) onStateChange('idle');
+          }
+        };
+        utterance.onerror = () => {
+          if (speechSessionId === currentSession) {
+            speechState = 'idle';
+            if (onStateChange) onStateChange('idle');
+          }
+        };
+
+        window.speechSynthesis.speak(utterance);
+        return;
+      } catch (_) {
+        // Fall back to server TTS if speech synthesis throws
+      }
+    }
+
+    // 2. FALLBACK PATH: Remote Neural TTS via background service worker or direct fetch
     try {
       let ttsPayload = null;
       if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
@@ -390,6 +472,8 @@
         });
       }
 
+      if (speechSessionId !== currentSession) return;
+
       if (!ttsPayload) {
         const { apiBaseUrl } = (typeof chrome !== 'undefined' && chrome.storage?.local?.get)
           ? await chrome.storage.local.get({ apiBaseUrl: DEFAULT_API_BASE })
@@ -399,31 +483,52 @@
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-BhashaCore-Extension': '1' },
           body: JSON.stringify({ text: clean.slice(0, 500), lang }),
+          signal: abortController?.signal,
         });
         if (resp.ok) {
           ttsPayload = await resp.json().catch(() => null);
         }
       }
 
+      if (speechSessionId !== currentSession) return;
+
       if (ttsPayload && ttsPayload.audio) {
         const audio = new Audio('data:audio/wav;base64,' + ttsPayload.audio);
         activeAudio = audio;
         audio.onended = () => {
-          activeAudio = null;
-          if (onStateChange) onStateChange(false);
+          if (speechSessionId === currentSession) {
+            activeAudio = null;
+            speechState = 'idle';
+            if (onStateChange) onStateChange('idle');
+          }
         };
         audio.onerror = () => {
-          activeAudio = null;
-          fallbackSpeech();
+          if (speechSessionId === currentSession) {
+            activeAudio = null;
+            speechState = 'idle';
+            if (onStateChange) onStateChange('idle');
+          }
         };
-        await audio.play();
+
+        try {
+          await audio.play();
+          return;
+        } catch (playErr) {
+          if (playErr?.name === 'AbortError' || speechSessionId !== currentSession) {
+            return;
+          }
+        }
+      }
+    } catch (err) {
+      if (err?.name === 'AbortError' || speechSessionId !== currentSession) {
         return;
       }
-    } catch (_) {
-      // Network or audio playback error, seamlessly fallback to speech synthesis
     }
 
-    fallbackSpeech();
+    if (speechSessionId === currentSession) {
+      speechState = 'idle';
+      if (onStateChange) onStateChange('idle');
+    }
   }
 
   let selectionTooltip = null;
@@ -446,6 +551,7 @@
         <div id="content" style="color: #a7f3d0;">Translating...</div>
         <div class="actions">
           <button id="speak" style="display:none;">🔊 Listen</button>
+          <button id="stop" style="display:none;">⏹️ Stop</button>
           <button id="copy" style="display:none;">📋 Copy</button>
         </div>
       </div>
@@ -454,7 +560,7 @@
     selectionTooltip = host;
 
     const closeBtn = shadow.querySelector('#close');
-    if (closeBtn) closeBtn.onclick = () => { host.remove(); selectionTooltip = null; };
+    if (closeBtn) closeBtn.onclick = () => { stopAllSpeech(); host.remove(); selectionTooltip = null; };
 
     fetchTranslations([{ id: 'sel_1', text }], targetLang || state.targetLang || 'hi')
       .then((res) => {
@@ -462,24 +568,46 @@
         const contentEl = shadow.querySelector('#content');
         if (contentEl) contentEl.textContent = translated;
         const speakBtn = shadow.querySelector('#speak');
+        const stopBtn = shadow.querySelector('#stop');
+
+        function updateTooltipSpeakUI(s) {
+          if (!speakBtn) return;
+          if (s === 'speaking') {
+            speakBtn.textContent = '⏸️ Pause';
+            speakBtn.title = 'Pause reading';
+            if (stopBtn) stopBtn.style.display = 'inline-block';
+          } else if (s === 'paused') {
+            speakBtn.textContent = '▶️ Resume';
+            speakBtn.title = 'Resume reading';
+            if (stopBtn) stopBtn.style.display = 'inline-block';
+          } else {
+            speakBtn.textContent = '🔊 Listen';
+            speakBtn.title = 'Listen aloud';
+            if (stopBtn) stopBtn.style.display = 'none';
+          }
+        }
+
         if (speakBtn) {
           speakBtn.style.display = 'inline-block';
-          let isSpeaking = false;
           speakBtn.onclick = () => {
-            if (isSpeaking) {
-              speakText('', targetLang || state.targetLang || 'hi');
-              isSpeaking = false;
-              speakBtn.textContent = '🔊 Listen';
+            if (speechState === 'speaking') {
+              pauseSpeech(updateTooltipSpeakUI);
               return;
             }
-            isSpeaking = true;
-            speakBtn.textContent = '⏹️ Stop';
-            speakText(translated, targetLang || state.targetLang || 'hi', (playing) => {
-              isSpeaking = playing;
-              if (speakBtn) speakBtn.textContent = playing ? '⏹️ Stop' : '🔊 Listen';
-            });
+            if (speechState === 'paused') {
+              resumeSpeech(updateTooltipSpeakUI);
+              return;
+            }
+            speakText(translated, targetLang || state.targetLang || 'hi', updateTooltipSpeakUI);
           };
         }
+
+        if (stopBtn) {
+          stopBtn.onclick = () => {
+            stopAllSpeech(updateTooltipSpeakUI);
+          };
+        }
+
         const copyBtn = shadow.querySelector('#copy');
         if (copyBtn) {
           copyBtn.style.display = 'inline-block';
@@ -515,6 +643,7 @@
 
     document.addEventListener('mousedown', (e) => {
       if (selectionTooltip && !selectionTooltip.contains(e.target)) {
+        stopAllSpeech();
         selectionTooltip.remove();
         selectionTooltip = null;
       }

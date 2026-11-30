@@ -488,6 +488,8 @@
   "status_thinking": "BhashaCore ಯೋಚಿಸುತ್ತಿದೆ...",
   "ai_thinking_aria": "AI ಯೋಚಿಸುತ್ತಿದೆ ಮತ್ತು ನಿಮ್ಮ ಪ್ರಶ್ನೆಯನ್ನು ಸಂಸ್ಕರಿಸುತ್ತಿದೆ",
   "chat_read_aloud": "ಕೇಳಿ",
+  "chat_pause_speaking": "ವಿರಾಮಗೊಳಿಸಿ",
+  "chat_resume_speaking": "ಪುನರಾರಂಭಿಸಿ",
   "chat_stop_speaking": "ನಿಲ್ಲಿಸಿ",
   "chat_listening": "ಕೇಳುತ್ತಿದ್ದೇವೆ... ನಿಮ್ಮ ಭಾಷೆಯಲ್ಲಿ ಮಾತನಾಡಿ",
   "chat_attach_file": "ದಾಖಲೆಯನ್ನು ಲಗತ್ತಿಸಿ",

@@ -192,26 +192,40 @@ def main():
         page.screenshot(path=str(SCREENSHOTS_DIR / "website_translated_hindi.png"), full_page=True)
         print("Captured: website_translated_hindi.png")
 
-        # 4. Test Floating Widget Audio Speak Button
-        print("Testing floating widget speech button...")
+        # 4. Test Floating Widget Audio Speak, Pause, Resume, and Stop Controls
+        print("Testing floating widget speech, pause, resume, and stop buttons...")
         speak_btn_state = page.evaluate("""() => {
           const host = document.querySelector('[data-bhashacore-translator]');
           const btn = host.shadowRoot.querySelector('#speak');
+          const stopBtn = host.shadowRoot.querySelector('#stop');
           btn.click();
-          return { text: btn.textContent, title: btn.title };
+          return { text: btn.textContent, title: btn.title, stopVisible: stopBtn.style.display !== 'none' };
         }""")
         print(f"Floating widget speak button clicked state: {speak_btn_state}")
-        assert speak_btn_state["text"] == "⏹️", "Speak button did not toggle to stop icon"
+        assert speak_btn_state["text"] == "⏸️", "Speak button did not toggle to pause icon"
+        assert speak_btn_state["stopVisible"], "Stop button should be visible while speaking"
 
-        # Click again to stop speech
-        stop_btn_state = page.evaluate("""() => {
+        # Click again to pause speech
+        pause_btn_state = page.evaluate("""() => {
           const host = document.querySelector('[data-bhashacore-translator]');
           const btn = host.shadowRoot.querySelector('#speak');
           btn.click();
           return { text: btn.textContent, title: btn.title };
         }""")
+        print(f"Floating widget pause clicked state: {pause_btn_state}")
+        assert pause_btn_state["text"] == "▶️", "Speak button did not toggle to resume icon on pause"
+
+        # Click stop button to cancel and reset speech
+        stop_btn_state = page.evaluate("""() => {
+          const host = document.querySelector('[data-bhashacore-translator]');
+          const btn = host.shadowRoot.querySelector('#speak');
+          const stopBtn = host.shadowRoot.querySelector('#stop');
+          stopBtn.click();
+          return { text: btn.textContent, title: btn.title, stopVisible: stopBtn.style.display !== 'none' };
+        }""")
         print(f"Floating widget stop button clicked state: {stop_btn_state}")
-        assert stop_btn_state["text"] == "🔊", "Speak button did not toggle back to speaker icon"
+        assert stop_btn_state["text"] == "🔊", "Speak button did not toggle back to speaker icon on stop"
+        assert not stop_btn_state["stopVisible"], "Stop button should be hidden after stopping"
 
         # 5. Test Full-Page Translation to Telugu (te)
         print("Translating full webpage into Telugu (te)...")
@@ -257,6 +271,30 @@ def main():
         assert tooltip_info and tooltip_info["found"], "Selection tooltip not found"
         assert "सेवाएं" in tooltip_info["content"] or "सरकारी" in tooltip_info["content"], "Tooltip content incorrect"
         assert "Listen" in tooltip_info["speakBtn"], "Listen button missing from tooltip"
+
+        # Verify tooltip listen, pause, and stop controls
+        tooltip_speak_test = page.evaluate("""() => {
+          const tooltips = Array.from(document.querySelectorAll('[data-bhashacore-translator]'));
+          const selTooltip = tooltips.find(el => el.shadowRoot && el.shadowRoot.querySelector('.bubble'));
+          const speakBtn = selTooltip.shadowRoot.querySelector('#speak');
+          const stopBtn = selTooltip.shadowRoot.querySelector('#stop');
+          // Click to start listening
+          speakBtn.click();
+          const speakingState = { text: speakBtn.textContent, stopVisible: stopBtn.style.display !== 'none' };
+          // Click to pause
+          speakBtn.click();
+          const pausedState = { text: speakBtn.textContent };
+          // Click stop
+          stopBtn.click();
+          const stoppedState = { text: speakBtn.textContent, stopVisible: stopBtn.style.display !== 'none' };
+          return { speakingState, pausedState, stoppedState };
+        }""")
+        print(f"Tooltip audio controls test result: {tooltip_speak_test}")
+        assert "Pause" in tooltip_speak_test["speakingState"]["text"], "Tooltip speak didn't toggle to Pause"
+        assert tooltip_speak_test["speakingState"]["stopVisible"], "Tooltip stop button wasn't visible while speaking"
+        assert "Resume" in tooltip_speak_test["pausedState"]["text"], "Tooltip speak didn't toggle to Resume"
+        assert "Listen" in tooltip_speak_test["stoppedState"]["text"], "Tooltip speak didn't reset to Listen"
+        assert not tooltip_speak_test["stoppedState"]["stopVisible"], "Tooltip stop button wasn't hidden after stop"
 
         page.screenshot(path=str(SCREENSHOTS_DIR / "website_selection_tooltip_verified.png"), full_page=True)
         print("Captured: website_selection_tooltip_verified.png")

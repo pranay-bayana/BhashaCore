@@ -488,6 +488,8 @@
   "status_thinking": "BhashaCore विचार कर रहा है...",
   "ai_thinking_aria": "AI विचार कर रहा है और आपके प्रश्न को संसाधित कर रहा है",
   "chat_read_aloud": "बोलकर सुनाएं",
+  "chat_pause_speaking": "विराम दें",
+  "chat_resume_speaking": "फिर से शुरू करें",
   "chat_stop_speaking": "रोकें",
   "chat_listening": "सुन रहे हैं... अपनी भाषा में बोलें",
   "chat_attach_file": "दस्तावेज़ संलग्न करें",
