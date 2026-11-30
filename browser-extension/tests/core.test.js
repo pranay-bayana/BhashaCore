@@ -4,7 +4,7 @@ const Core = require('../core.js');
 const manifest = require('../manifest.json');
 
 test('manifest uses minimal defaults with opt-in access for auto translation', () => {
-  assert.deepEqual(manifest.permissions, ['activeTab', 'scripting', 'storage']);
+  assert.deepEqual(manifest.permissions, ['activeTab', 'scripting', 'storage', 'contextMenus']);
   assert.deepEqual(manifest.optional_host_permissions, ['http://*/*', 'https://*/*']);
   assert.equal(manifest.manifest_version, 3);
 });

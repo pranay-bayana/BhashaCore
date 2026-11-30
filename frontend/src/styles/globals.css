@@ -182,3 +182,60 @@ html.dark {
     scroll-behavior: auto !important;
   }
 }
+
+/* Animated Voice Equalizer Waveform */
+@keyframes soundwave {
+  0%, 100% {
+    height: 4px;
+    opacity: 0.45;
+  }
+  50% {
+    height: 18px;
+    opacity: 1;
+  }
+}
+
+.animate-wave-1 { animation: soundwave 1.1s ease-in-out infinite; animation-delay: 0.05s; }
+.animate-wave-2 { animation: soundwave 0.85s ease-in-out infinite; animation-delay: 0.25s; }
+.animate-wave-3 { animation: soundwave 1.3s ease-in-out infinite; animation-delay: 0.1s; }
+.animate-wave-4 { animation: soundwave 0.95s ease-in-out infinite; animation-delay: 0.35s; }
+.animate-wave-5 { animation: soundwave 1.15s ease-in-out infinite; animation-delay: 0.15s; }
+.animate-wave-6 { animation: soundwave 0.8s ease-in-out infinite; animation-delay: 0.3s; }
+.animate-wave-7 { animation: soundwave 1.25s ease-in-out infinite; animation-delay: 0.2s; }
+
+/* Print Styles for Crisp Clean Chat Export */
+@media print {
+  nav,
+  header,
+  #chatSidebar,
+  #chatSidebarToggleBtn,
+  #toolbarExportBtn,
+  #toolbarNewChatBtn,
+  #guideFloatingTrigger,
+  #exportDropdownMenu,
+  .composer-container,
+  .horizontal-lang-bar,
+  button,
+  .btn-lime-glass {
+    display: none !important;
+  }
+
+  body, html, main {
+    background: #FFFFFF !important;
+    color: #111111 !important;
+    overflow: visible !important;
+    height: auto !important;
+  }
+
+  .glass-panel, .glass-subtle, .interactive-glass-card {
+    background: transparent !important;
+    border: 1px solid #E2E8F0 !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+  }
+
+  .answer-text, p, div, span {
+    color: #111111 !important;
+  }
+}
+

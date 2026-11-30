@@ -32,6 +32,7 @@ htmlcov/
 *.tmp
 *.bak
 instance/*.sqlite3
+instance/
 audit_*/**/*.sqlite3
 .playwright-mcp/
 .swarm/

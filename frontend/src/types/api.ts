@@ -35,6 +35,8 @@ export interface ChatMessage {
   created_at?: string;
   model?: string;
   latency_ms?: number;
+  lang?: string;
+  answer_lang?: string;
 }
 
 export interface ChatHistoryItem {

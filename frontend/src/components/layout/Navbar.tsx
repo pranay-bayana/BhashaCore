@@ -3,6 +3,7 @@ import { useLanguage, LANGUAGE_DISPLAY_NAMES } from '@/localization/LanguageCont
 import { useTheme } from '@/context/ThemeContext';
 import { LanguageCode } from '@/types/api';
 import { NotificationPopover } from '@/components/layout/NotificationPopover';
+import { ExtensionModal } from '@/components/ui/ExtensionModal';
 import {
   Globe,
   ChevronDown,
@@ -14,7 +15,8 @@ import {
   LayoutDashboard,
   GitCompare,
   AlertTriangle,
-  Bell
+  Bell,
+  Download
 } from 'lucide-react';
 
 interface NavbarProps {
@@ -40,6 +42,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [unreadNotifs, setUnreadNotifs] = useState(3);
+  const [extensionModalOpen, setExtensionModalOpen] = useState(false);
 
   const langRef = useRef<HTMLDivElement>(null);
   const researchRef = useRef<HTMLDivElement>(null);
@@ -192,7 +195,19 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
 
         {/* Right Controls */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5 sm:gap-3">
+          {/* Download Extension Button */}
+          <button
+            id="navDownloadExtensionBtn"
+            type="button"
+            onClick={() => setExtensionModalOpen(true)}
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full btn-lime-glass text-xs font-semibold shadow-xs cursor-pointer active:scale-95 hover:scale-105 transition-all text-[#050706]"
+            title={t('nav_download_extension') || 'Download Web Translator Extension'}
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>{t('nav_extension') || 'Extension'}</span>
+          </button>
+
           {/* Interface Language Dropdown */}
           <div className="relative" ref={langRef}>
             <select
@@ -395,19 +410,35 @@ export const Navbar: React.FC<NavbarProps> = ({
           >
             {t('nav_about') || 'About'}
           </button>
-          {!user && (
-            <div className="pt-2 border-t border-border-subtle">
+
+          <div className="pt-2 border-t border-border-subtle space-y-2">
+            <button
+              id="mobileDownloadExtensionBtn"
+              onClick={() => { setExtensionModalOpen(true); setMobileMenuOpen(false); }}
+              className="w-full btn-lime-glass px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 text-[#050706]"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>{t('nav_download_extension') || 'Download Extension'}</span>
+            </button>
+
+            {!user && (
               <button
                 onClick={() => { onOpenAuthModal?.(); setMobileMenuOpen(false); }}
-                className="w-full btn-lime-glass px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-2"
+                className="w-full glass-elevated px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 text-text-primary border border-border-subtle"
               >
-                <Sparkles className="w-3.5 h-3.5" />
+                <Sparkles className="w-3.5 h-3.5 text-accent-lime" />
                 <span>{t('auth_sign_in') || 'Sign In'}</span>
               </button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       )}
+
+      {/* Extension Modal Dialog */}
+      <ExtensionModal
+        isOpen={extensionModalOpen}
+        onClose={() => setExtensionModalOpen(false)}
+      />
     </header>
   );
 };

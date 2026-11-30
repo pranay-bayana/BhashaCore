@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useLanguage } from '@/localization/LanguageContext';
 import { LanguageCode, SUPPORTED_LANGUAGES } from '@/types/api';
 import { AnimatedNeuralBackground } from '@/components/ui/AnimatedNeuralBackground';
+import { ExtensionModal } from '@/components/ui/ExtensionModal';
 import {
   ArrowRight,
   Sparkles,
@@ -10,7 +11,10 @@ import {
   BarChart3,
   MessageSquare,
   Layers,
-  CheckCircle2
+  CheckCircle2,
+  Download,
+  Globe,
+  Volume2
 } from 'lucide-react';
 
 interface HomePageProps {
@@ -68,6 +72,7 @@ const SCRIPT_NATIVE_NAMES: Record<LanguageCode, string> = {
 export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
   const { t, language } = useLanguage();
   const demo = HOME_DEMO[language];
+  const [extensionModalOpen, setExtensionModalOpen] = useState(false);
 
   return (
     <div className="relative min-h-screen overflow-hidden">
@@ -276,7 +281,80 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
           </div>
         </div>
       </section>
+
+      {/* 5. ADVANCED BROWSER EXTENSION SHOWCASE */}
+      <section className="max-w-6xl mx-auto px-4 pb-6">
+        <div className="relative rounded-3xl p-6 sm:p-10 bg-gradient-to-br from-[#0c1815] via-[#081210] to-[#0d221c] border border-accent-lime/30 shadow-[0_20px_50px_rgba(0,0,0,0.6),0_0_30px_rgba(183,255,114,0.12)] overflow-hidden">
+          {/* Ambient Glows */}
+          <div className="absolute top-0 right-0 w-80 h-80 bg-accent-lime/10 rounded-full blur-3xl pointer-events-none" />
+          <div className="absolute bottom-0 left-0 w-80 h-80 bg-accent-emerald/10 rounded-full blur-3xl pointer-events-none" />
+
+          <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+            <div className="lg:col-span-7 space-y-4 text-left">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-accent-lime/10 border border-accent-lime/30 text-accent-lime text-xs font-bold uppercase tracking-wider">
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>{t('extension_banner_badge') || 'BhashaCore Web Extension'}</span>
+              </div>
+              <h2 className="text-2xl sm:text-3xl font-extrabold text-text-primary tracking-tight">
+                {t('extension_banner_title') || 'Translate Any Website on the Internet'}
+              </h2>
+              <p className="text-xs sm:text-sm text-text-secondary leading-relaxed max-w-xl">
+                {t('extension_banner_desc') || 'Browse Wikipedia, news, government portals, and documentation translated directly into Hindi, Telugu, Tamil, Kannada, Malayalam, or English. Features instant selection translation, bilingual hover previews, and voice pronunciation.'}
+              </p>
+
+              <div className="flex flex-wrap items-center gap-4 pt-2">
+                <button
+                  type="button"
+                  id="homeDownloadExtensionBtn"
+                  onClick={() => { window.location.href = '/api/extension/download'; }}
+                  className="px-6 py-3 rounded-2xl btn-lime-glass flex items-center gap-2 text-xs font-bold shadow-md cursor-pointer active:scale-95 hover:scale-105 transition-all text-[#050706]"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>{t('download_extension_now') || 'Download Extension (.zip)'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setExtensionModalOpen(true)}
+                  className="px-5 py-3 rounded-2xl glass-subtle hover:glass-elevated border border-border-subtle hover:border-accent-lime/40 text-xs font-semibold text-text-primary transition-all flex items-center gap-1.5 cursor-pointer"
+                >
+                  <span>{t('how_to_install') || 'How to Install'}</span>
+                  <ArrowRight className="w-3.5 h-3.5 text-accent-lime" />
+                </button>
+              </div>
+            </div>
+
+            <div className="lg:col-span-5 grid grid-cols-2 gap-3 text-left">
+              <div className="p-3.5 rounded-2xl bg-black/40 border border-border-subtle space-y-1.5">
+                <Globe className="w-4 h-4 text-accent-lime" />
+                <div className="text-xs font-bold text-text-primary">Universal Support</div>
+                <div className="text-[11px] text-text-muted">Works on any standard HTTP/HTTPS webpage.</div>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-black/40 border border-border-subtle space-y-1.5">
+                <Sparkles className="w-4 h-4 text-accent-emerald" />
+                <div className="text-xs font-bold text-text-primary">Selection Lookup</div>
+                <div className="text-[11px] text-text-muted">Highlight any word for an instant translation bubble.</div>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-black/40 border border-border-subtle space-y-1.5">
+                <Volume2 className="w-4 h-4 text-accent-lime" />
+                <div className="text-xs font-bold text-text-primary">Voice Speech (TTS)</div>
+                <div className="text-[11px] text-text-muted">Listen to translated text with Indic speech accents.</div>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-black/40 border border-border-subtle space-y-1.5">
+                <ShieldCheck className="w-4 h-4 text-accent-emerald" />
+                <div className="text-xs font-bold text-text-primary">Bilingual Hover</div>
+                <div className="text-[11px] text-text-muted">Hover to see original text; 1-click restore.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
     </div>
+
+    {/* Extension Modal Dialog */}
+    <ExtensionModal
+      isOpen={extensionModalOpen}
+      onClose={() => setExtensionModalOpen(false)}
+    />
   </div>
 );
 };

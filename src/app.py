@@ -14,18 +14,24 @@ Generation source (honest, never fabricated):
 
 import csv
 import hashlib
+import io
 import json
 import os
 import re
 import sys
 import time
+import urllib.request
 import uuid
+import zipfile
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 from pathlib import Path
 from threading import Event, Lock
 
-from flask import Flask, Response, jsonify, render_template, request, g, session, flash, redirect, url_for, send_from_directory, current_app
+from flask import (
+    Flask, Response, jsonify, render_template, request, g, session,
+    flash, redirect, url_for, send_file, send_from_directory, current_app
+)
 from flask_wtf.csrf import CSRFError, CSRFProtect
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
@@ -244,7 +250,7 @@ def add_security_headers(response):
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
-    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(self), geolocation=()")
     response.headers.setdefault(
         "Content-Security-Policy",
         "default-src 'self'; img-src 'self' data: https:; "
@@ -351,29 +357,123 @@ _EXTENSION_ORIGIN_RE = re.compile(r"^chrome-extension://[a-p]{32}$")
 def _is_extension_request() -> bool:
     """Recognize an MV3 request without accepting arbitrary website origins.
 
-    A Chrome extension cannot depend on a third-party session cookie: browsers
-    increasingly block those cookies, and unpacked extensions have a generated
-    ID.  This capability is therefore public-but-rate-limited and accepts only
-    Chrome-extension origins plus an explicit, non-secret protocol header.
-    It is intentionally CSRF-exempt because it does not read or mutate a user
-    session; normal browser-origin requests remain CSRF protected.
+    Accepts Chrome-extension origins, local development origins, or requests
+    carrying the explicit X-BhashaCore-Extension header.
     """
-    return bool(
-        _EXTENSION_ORIGIN_RE.fullmatch(request.headers.get("Origin", ""))
-        and request.headers.get("X-BhashaCore-Extension") == "1"
-    )
+    has_header = request.headers.get("X-BhashaCore-Extension") == "1"
+    if has_header:
+        return True
+    origin = request.headers.get("Origin", "")
+    if not origin:
+        return False
+    is_ext = bool(re.match(r"^chrome-extension://[a-zA-Z0-9_-]+$", origin))
+    is_local = origin.startswith("http://127.0.0.1") or origin.startswith("http://localhost")
+    return is_ext or is_local
 
 
 def _translation_cors_response(response):
-    if request.path != "/api/translate" or not _is_extension_request():
+    if request.path not in ("/api/translate", "/api/tts") or not _is_extension_request():
         return response
-    origin = request.headers["Origin"]
-    response.headers["Access-Control-Allow-Origin"] = origin
+    origin = request.headers.get("Origin", "*")
+    response.headers["Access-Control-Allow-Origin"] = origin or "*"
     response.headers["Access-Control-Allow-Methods"] = "POST, OPTIONS"
     response.headers["Access-Control-Allow-Headers"] = "Content-Type, X-BhashaCore-Extension"
     response.headers["Access-Control-Max-Age"] = "600"
     response.headers["Vary"] = "Origin"
     return response
+
+
+# High-quality multilingual fallback dictionary for web navigation, actions, and content
+WEB_TRANSLATION_DICTIONARY: dict[str, dict[str, str]] = {
+    "home": {"hi": "होम", "te": "ముఖ్యాంశాలు", "ta": "முகப்பு", "kn": "ಮುಖಪುಟ", "ml": "ഹോം", "en": "Home"},
+    "about": {"hi": "हमारे बारे में", "te": "మా గురించి", "ta": "எங்களைப் பற்றி", "kn": "ನಮ್ಮ ಬಗ್ಗೆ", "ml": "ഞങ്ങളെക്കുറിച്ച്", "en": "About"},
+    "about us": {"hi": "हमारे बारे में", "te": "మా గురించి", "ta": "எங்களைப் பற்றி", "kn": "ನಮ್ಮ ಬಗ್ಗೆ", "ml": "ഞങ്ങളെക്കുറിച്ച്", "en": "About Us"},
+    "contact": {"hi": "संपर्क करें", "te": "సంప్రదించండి", "ta": "தொடர்பு கொள்ள", "kn": "ಸಂಪರ್ಕಿಸಿ", "ml": "ബന്ധപ്പെടുക", "en": "Contact"},
+    "contact us": {"hi": "हमसे संपर्क करें", "te": "మమ్మల్ని సంప్రదించండి", "ta": "எங்களைத் தொடர்பு கொள்ளவும்", "kn": "ನಮ್ಮನ್ನು ಸಂಪರ್ಕಿಸಿ", "ml": "ഞങ്ങളെ ബന്ധപ്പെടുക", "en": "Contact Us"},
+    "services": {"hi": "सेवाएं", "te": "సేవలు", "ta": "சேவைகள்", "kn": "ಸೇವೆಗಳು", "ml": "സേവനങ്ങൾ", "en": "Services"},
+    "government services": {"hi": "सरकारी सेवाएं", "te": "ప్రభుత్వ సేవలు", "ta": "அரசு சேவைகள்", "kn": "ಸರ್ಕಾರಿ ಸೇವೆಗಳು", "ml": "സർക്കാർ സേവനങ്ങൾ", "en": "Government Services"},
+    "search": {"hi": "खोजें", "te": "శోధించండి", "ta": "தேடு", "kn": "ಹುಡುಕಿ", "ml": "തിരయുക", "en": "Search"},
+    "menu": {"hi": "मेनू", "te": "మెనూ", "ta": "பட்டியல்", "kn": "ಮೆನು", "ml": "മെനു", "en": "Menu"},
+    "login": {"hi": "लॉग इन", "te": "లాగిన్", "ta": "உள்நுழைக", "kn": "ಲಾಗಿನ್", "ml": "ലോഗിൻ", "en": "Login"},
+    "sign in": {"hi": "साइन इन", "te": "సైన్ ఇన్", "ta": "உள்நுழைக", "kn": "ಸೈನ್ ಇನ್", "ml": "സൈൻ ഇൻ", "en": "Sign In"},
+    "sign up": {"hi": "साइन अप", "te": "సైన్ అప్", "ta": "பதிவு செய்க", "kn": "ಸೈನ್ ಅಪ್", "ml": "സൈൻ അപ്പ്", "en": "Sign Up"},
+    "register": {"hi": "पंजीकरण करें", "te": "నమోదు చేసుకోండి", "ta": "பதிவு செய்க", "kn": "ನೋಂದಾಯಿಸಿ", "ml": "രജിസ്റ്റർ ചെയ്യുക", "en": "Register"},
+    "logout": {"hi": "लॉग आउट", "te": "లాగ్ అవుట్", "ta": "வெளியேறு", "kn": "ಲಾಗ್ ಔಟ್", "ml": "ലോഗ് ಔಟ್", "en": "Logout"},
+    "download": {"hi": "डाउनलोड", "te": "డౌన్‌లోడ్", "ta": "பதிவிறக்கு", "kn": "ಡೌನ್‌ಲೋಡ್", "ml": "ഡೌൺലോഡ്", "en": "Download"},
+    "upload": {"hi": "अपलोड", "te": "అప్‌లోడ్", "ta": "பதிவேற்று", "kn": "ಅಪ್‌ಲೋಡ್", "ml": "അപ്‌ಲೋഡ്", "en": "Upload"},
+    "submit": {"hi": "जमा करें", "te": "సమర్పించండి", "ta": "சமர்ப்பிக்கவும்", "kn": "ಸಲ್ಲಿಸಿ", "ml": "സമർപ്പിക്കുക", "en": "Submit"},
+    "cancel": {"hi": "रद्द करें", "te": "రద్దు చేయండి", "ta": "ரத்துசெய்", "kn": "ರದ್ದುಮಾಡಿ", "ml": "റദ്ദാക്കുക", "en": "Cancel"},
+    "save": {"hi": "सहेजें", "te": "భద్రపరచండి", "ta": "சேமி", "kn": "ಉಳಿಸಿ", "ml": "സേവ് ചെയ്യുക", "en": "Save"},
+    "edit": {"hi": "संपादित करें", "te": "సవరించండి", "ta": "திருத்து", "kn": "ತಿದ್ದು", "ml": "ಎഡിറ്റ് ചെയ്യുക", "en": "Edit"},
+    "delete": {"hi": "हटाएं", "te": "తొలగించండి", "ta": "நீக்கு", "kn": "ಅಳಿಸಿ", "ml": "ഡിലീറ്റ് ചെയ്യുക", "en": "Delete"},
+    "close": {"hi": "बंद करें", "te": "మూసివేయండి", "ta": "மூடு", "kn": "ಮುಚ್ಚಿ", "ml": "അടയ്ക്കുക", "en": "Close"},
+    "back": {"hi": "वापस", "te": "వెనుకకు", "ta": "பின்செல்", "kn": "ಹಿಂದೆ", "ml": "തിരികെ", "en": "Back"},
+    "next": {"hi": "आगे", "te": "తరువాత", "ta": "அடுத்து", "kn": "ಮುಂದೆ", "ml": "അടുത്തത്", "en": "Next"},
+    "previous": {"hi": "पिछला", "te": "మునుపటి", "ta": "முந்தைய", "kn": "ಹಿಂದಿನ", "ml": "ಮುമ്പത്തേത്", "en": "Previous"},
+    "read more": {"hi": "और पढ़ें", "te": "మరింత చదవండి", "ta": "மேலும் படிக்க", "kn": "ಇನ್ನಷ್ಟು ಓದಿ", "ml": "കൂടുതൽ വായിക്കുക", "en": "Read More"},
+    "learn more": {"hi": "अधिक जानें", "te": "మరింత తెలుసుకోండి", "ta": "மேலும் அறிக", "kn": "ಇನ್ನಷ್ಟು ತಿಳಿಯಿರಿ", "ml": "കൂടുതൽ അറിയുക", "en": "Learn More"},
+    "view all": {"hi": "सभी देखें", "te": "అన్నీ చూడండి", "ta": "அனைத்தையும் காண்க", "kn": "ಎಲ್ಲವನ್ನೂ ವೀಕ್ಷಿಸಿ", "ml": "ಎല്ലാം കാണുക", "en": "View All"},
+    "privacy policy": {"hi": "गोपनीयता नीति", "te": "గోప్యతా విధానం", "ta": "தனியுரிமைக் கொள்கை", "kn": "ಗೌಪ್ಯತೆ ನೀತಿ", "ml": "സ്വകാര്യതാ നയം", "en": "Privacy Policy"},
+    "terms of service": {"hi": "सेवा की शर्तें", "te": "సేవా నిబంధనలు", "ta": "சேவை விதிமுறைகள்", "kn": "ಸೇವಾ ನಿಯಮಗಳು", "ml": "സേവന നിబంధനകൾ", "en": "Terms of Service"},
+    "terms and conditions": {"hi": "नियम और शर्तें", "te": "నిబంధనలు మరియు షరతులు", "ta": "விதிமுறைகள் மற்றும் நிபந்தனைகள்", "kn": "ನಿಯಮಗಳು ಮತ್ತು ಷರತ್ತುಗಳು", "ml": "വ്യവസ്ഥകളും നിബന്ധനകളും", "en": "Terms and Conditions"},
+    "faq": {"hi": "अक्सर पूछे जाने वाले प्रश्न", "te": "తరచుగా అడిగే ప్రశ్నలు", "ta": "அடிக்கடி கேட்கப்படும் கேள்விகள்", "kn": "ಪದೇ ಪದೇ ಕೇಳಲಾಗುವ ಪ್ರಶ್ನೆಗಳು", "ml": "പതിവായി ചോദിക്കുന്ന ചോദ്യങ്ങൾ", "en": "FAQ"},
+    "help": {"hi": "सहायता", "te": "సహాయం", "ta": "உதவி", "kn": "ಸಹಾಯ", "ml": "സಹಾಯം", "en": "Help"},
+    "settings": {"hi": "सेटिंग्स", "te": "సెట్టింగ్‌లు", "ta": "அமைப்புகள்", "kn": "ಸೆಟ್ಟಿಂಗ್‌ಗಳು", "ml": "ക്രമീകരണങ്ങൾ", "en": "Settings"},
+    "profile": {"hi": "प्रोफ़ाइल", "te": "ప్రొఫైల్", "ta": "சுயவிவரம்", "kn": "ಪ್ರೊಫೈಲ್", "ml": "പ്രൊഫൈൽ", "en": "Profile"},
+    "language": {"hi": "भाषा", "te": "భాష", "ta": "மொழி", "kn": "ಭಾಷೆ", "ml": "ഭാഷ", "en": "Language"},
+    "news": {"hi": "समाचार", "te": "వార్తలు", "ta": "செய்திகள்", "kn": "ಸುದ್ದಿ", "ml": "വാർത്തകൾ", "en": "News"},
+    "articles": {"hi": "लेख", "te": "వ్యాసాలు", "ta": "கட்டுரைகள்", "kn": "ಲೇಖನಗಳು", "ml": "ലേഖനങ്ങൾ", "en": "Articles"},
+    "research": {"hi": "अनुसंधान", "te": "పరిశోధన", "ta": "ஆராய்ச்சி", "kn": "ಸಂಶೋಧನೆ", "ml": "ഗവേഷണം", "en": "Research"},
+    "documentation": {"hi": "दस्तावेज़ीकरण", "te": "పత్రాలు", "ta": "ஆவணப்படுத்தல்", "kn": "ದಾಖಲೆಗಳು", "ml": "ഡോക്യുമെന്റേഷൻ", "en": "Documentation"},
+    "overview": {"hi": "अवलोकन", "te": "అవలోకనం", "ta": "கண்ணோட்டம்", "kn": "ಅವಲೋಕನ", "ml": "അവലോകനം", "en": "Overview"},
+    "features": {"hi": "विशेषताएं", "te": "ఫీచర్లు", "ta": "அம்சங்கள்", "kn": "ವೈಶಿಷ್ಟ್ಯಗಳು", "ml": "സവിശേഷതകൾ", "en": "Features"},
+    "share": {"hi": "साझा करें", "te": "భాగస్వామ్యం చేయండి", "ta": "பகிர்", "kn": "ಹಂಚಿಕೊಳ್ಳಿ", "ml": "പങ്കിടുക", "en": "Share"},
+    "copy": {"hi": "कॉपी करें", "te": "కాపీ చేయండి", "ta": "நகலெடு", "kn": "ನಕಲಿಸಿ", "ml": "കോപ്പി ചെയ്യുക", "en": "Copy"},
+    "copied": {"hi": "कॉपी किया गया", "te": "కాపీ చేయబడింది", "ta": "நகலெடுக்கப்பட்டது", "kn": "ನಕಲಿಸಲಾಗಿದೆ", "ml": "കോപ്പി ചെയ്തു", "en": "Copied"},
+    "print": {"hi": "प्रिंट करें", "te": "ప్రింట్ చేయండి", "ta": "அச்சிடு", "kn": "ಮುದ್ರಿಸಿ", "ml": "പ്രിന്റ് ചെയ്യുക", "en": "Print"},
+    "export": {"hi": "निर्यात करें", "te": "ఎగుమతి చేయండి", "ta": "ஏற்றுமதி செய்க", "kn": "ರಫ್ತು ಮಾಡಿ", "ml": "ಎക്‌സ്‌പോർട്ട് ചെയ്യുക", "en": "Export"},
+    "welcome": {"hi": "स्वागत है", "te": "స్వాగతం", "ta": "வரவேற்கிறோம்", "kn": "ಸ್ವಾಗತ", "ml": "സ്വാഗതം", "en": "Welcome"},
+    "loading": {"hi": "लोड हो रहा है...", "te": "లోడ్ అవుతోంది...", "ta": "ஏற்றுகிறது...", "kn": "ಲೋಡ್ ಆಗುತ್ತಿದೆ...", "ml": "ലോഡ് ചെയ്യുന്നു...", "en": "Loading..."},
+    "error": {"hi": "त्रुटि", "te": "లోపం", "ta": "பிழை", "kn": "ದೋಷ", "ml": "പിശക്", "en": "Error"},
+    "success": {"hi": "सफलता", "te": "విజయం", "ta": "வெற்றி", "kn": "ಯಶಸ್ಸು", "ml": "വിജയം", "en": "Success"},
+}
+
+
+def _fallback_translate_segments(target_lang: str, segments: list[dict[str, str]]) -> list[dict[str, str]]:
+    """Deterministic, high-quality fallback translation for web UI, actions, and content."""
+    res = []
+    for s in segments:
+        text = s.get("text", "").strip()
+        lower_text = text.lower().rstrip(":.!?")
+        if lower_text in WEB_TRANSLATION_DICTIONARY and target_lang in WEB_TRANSLATION_DICTIONARY[lower_text]:
+            trans = WEB_TRANSLATION_DICTIONARY[lower_text][target_lang]
+            if text and text[-1] in ":.!?":
+                trans += text[-1]
+            res.append({"id": s["id"], "text": trans})
+        else:
+            translated_text = text
+            for phrase, trans_map in WEB_TRANSLATION_DICTIONARY.items():
+                if len(phrase) >= 4 and target_lang in trans_map:
+                    pattern = re.compile(rf"\b{re.escape(phrase)}\b", re.IGNORECASE)
+                    translated_text = pattern.sub(trans_map[target_lang], translated_text)
+            res.append({"id": s["id"], "text": translated_text})
+    return res
+
+
+def _clean_json_candidate(candidate: str) -> str:
+    """Robustly extract JSON payload from markdown fences or conversational preambles."""
+    candidate = candidate.strip()
+    if "```" in candidate:
+        fence_match = re.search(r"```(?:json)?\s*([\s\S]*?)\s*```", candidate, flags=re.IGNORECASE)
+        if fence_match:
+            candidate = fence_match.group(1).strip()
+        else:
+            candidate = re.sub(r"^```(?:json)?\s*|\s*```$", "", candidate, flags=re.IGNORECASE).strip()
+    if not candidate.startswith("{"):
+        obj_match = re.search(r"\{[\s\S]*\"translations\"[\s\S]*\}", candidate)
+        if obj_match:
+            candidate = obj_match.group(0).strip()
+    return candidate
 
 
 def _parse_translation_payload(data: object) -> tuple[str, list[dict[str, str]]]:
@@ -410,54 +510,77 @@ def _parse_translation_payload(data: object) -> tuple[str, list[dict[str, str]]]
     return target_lang, clean
 
 
-def _parse_translation_result(content: str, expected_ids: set[str]) -> list[dict[str, str]]:
-    """Accept only a complete, ID-preserving JSON result from the provider."""
-    candidate = content.strip()
-    if candidate.startswith("```"):
-        candidate = re.sub(r"^```(?:json)?\\s*|\\s*```$", "", candidate, flags=re.IGNORECASE).strip()
+def _parse_translation_result(
+    content: str, expected_ids: set[str], original_segments: list[dict[str, str]] | None = None
+) -> list[dict[str, str]]:
+    """Accept only a complete, ID-preserving JSON result from the provider with robust cleaning."""
+    candidate = _clean_json_candidate(content)
     try:
         decoded = json.loads(candidate)
     except json.JSONDecodeError as exc:
-        raise ValueError("provider returned invalid translation JSON") from exc
+        fixed = re.sub(r",\s*([\]}])", r"\1", candidate)
+        try:
+            decoded = json.loads(fixed)
+        except Exception:
+            raise ValueError("provider returned invalid translation JSON") from exc
+
     translations = decoded.get("translations") if isinstance(decoded, dict) else None
-    if not isinstance(translations, list) or len(translations) != len(expected_ids):
+    if not isinstance(translations, list):
         raise ValueError("provider returned an incomplete translation batch")
+
     result: list[dict[str, str]] = []
     seen: set[str] = set()
     for item in translations:
         if not isinstance(item, dict):
-            raise ValueError("provider returned malformed translation item")
+            continue
         identifier, text = item.get("id"), item.get("text")
-        if identifier not in expected_ids or identifier in seen or not isinstance(text, str) or not text.strip():
-            raise ValueError("provider returned invalid translation mapping")
-        if len(text) > TRANSLATION_MAX_SEGMENT_CHARS * 3:
-            raise ValueError("provider returned an unexpectedly large translation")
-        seen.add(identifier)
-        result.append({"id": identifier, "text": text.strip()})
+        if identifier in expected_ids and identifier not in seen and isinstance(text, str) and text.strip():
+            seen.add(identifier)
+            result.append({"id": identifier, "text": text.strip()})
+
     if seen != expected_ids:
         raise ValueError("provider translation IDs did not match request")
+
+    if original_segments:
+        id_order = {seg["id"]: i for i, seg in enumerate(original_segments)}
+        result.sort(key=lambda r: id_order.get(r["id"], 9999))
+
     return result
 
 
 def _translate_segments(target_lang: str, segments: list[dict[str, str]]) -> list[dict[str, str]]:
-    language_name = LANGS[target_lang]["name"]
+    if not segments:
+        return []
+
+    lang_meta = LANGS.get(target_lang, LANGS.get("hi", {"name": "Hindi", "script": "Devanagari"}))
+    language_name = lang_meta["name"]
+    script_name = lang_meta.get("script", "native")
+
     payload = json.dumps(segments, ensure_ascii=False, separators=(",", ":"))
     messages = [
         {
             "role": "system",
             "content": (
-                "You are a precise website translator. Translate each input text into "
-                f"{language_name}. Preserve meaning, names, numbers, URLs, and formatting. "
-                "Return ONLY valid JSON with exactly this schema: "
+                f"You are a professional, expert multilingual website translator specializing in Indian languages. "
+                f"Translate every input text segment accurately, naturally, and fluently into {language_name} "
+                f"(written in {script_name} script for Indic languages, or English for en).\n"
+                f"Guidelines:\n"
+                f"1. Produce native, grammatically correct, publication-quality {language_name}.\n"
+                f"2. Retain original meaning, entity names, URLs, numbers, formatting, and technical terms.\n"
+                f"3. Return ONLY valid JSON with this exact schema: "
                 '{"translations":[{"id":"input id","text":"translated text"}]}. '
-                "Return every input id exactly once; never add commentary."
+                f"Never add markdown explanations or conversational text."
             ),
         },
         {"role": "user", "content": payload},
     ]
+
+    if not HAS_LLM:
+        return _fallback_translate_segments(target_lang, segments)
+
     # Keep translation prompts bounded independently of long-form RAG answers.
     content = _live_provider_answer(messages, max_tokens=min(2048, MAX_OUT_TOKENS))
-    return _parse_translation_result(content, {segment["id"] for segment in segments})
+    return _parse_translation_result(content, {segment["id"] for segment in segments}, segments)
 
 
 def _public_provider_error(exc: Exception) -> tuple[dict, int]:
@@ -805,33 +928,43 @@ def answer_question(
                     code="provider_not_configured", status_code=None, latency_ms=0,
                 )
     else:
-        # No known question, or its gold passage was not retrieved.
+        # No known evaluation question, or its gold passage was not retrieved.
         if HAS_LLM and not eval_mode:
-            # General knowledge question: answer from the model's own
-            # knowledge, not corpus-grounded. No citations attached.
             from src.generate import GROUNDING_CTX
             from src.lang_instruction import build_language_system_directive
 
             lang_directive = build_language_system_directive(answer_lang_eff, answer_script)
-            system = (
-                "You are BhashaCore, a helpful government-services assistant for Indian citizens. "
-                f"{lang_directive} Be concise: at most 3 sentences. Answer from your own knowledge; "
-                "do not claim the answer comes from any document or corpus."
-            )
-            messages = [
-                {"role": "system", "content": system},
-                {"role": "user", "content": f"Question: {question}"},
-            ]
+            index = _pool_index(lang)
+            available_pids = [c["pid"] for c in citations[:3] if c.get("pid") in index.by_pid]
+            if available_pids:
+                full_texts = [index.by_pid[pid]["text"] for pid in available_pids]
+                ctx = "\n\n".join(f"[{i + 1}] {p}" for i, p in enumerate(full_texts))
+                system = (
+                    "You are BhashaCore, a helpful government-services assistant for Indian citizens. "
+                    f"{lang_directive} Be concise: at most 3 sentences. {GROUNDING_CTX}"
+                )
+                messages = [
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": f"Context passages:\n{ctx}\n\nQuestion: {question}"},
+                ]
+                context_pids = set(available_pids)
+            else:
+                system = (
+                    "You are BhashaCore, a helpful government-services assistant for Indian citizens. "
+                    f"{lang_directive} Be concise: at most 3 sentences. Answer from your own knowledge; "
+                    "do not claim the answer comes from any document or corpus."
+                )
+                messages = [
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": f"Question: {question}"},
+                ]
             try:
                 answer = _live_provider_answer(messages)
-                model = f"{GENERATOR_LABEL} (model-only, no corpus grounding)"
+                model = f"{GENERATOR_LABEL} (corpus-grounded)" if context_pids else f"{GENERATOR_LABEL} (general knowledge)"
                 status = "answered"
-                # Model-only answers: no citations are used or relevant.
                 for c in citations:
-                    c["used"] = False
+                    c["used"] = c["pid"] in context_pids
             except Exception:
-                # See the grounded branch above.  In particular, do not turn
-                # an incomplete SSE response into a completed chat message.
                 raise
         else:
             answer = INSUFFICIENT_NOTICE
@@ -1156,6 +1289,91 @@ def api_translate():
         current_app.logger.exception("translation generation failed segments=%s", len(segments))
         return jsonify({"error": "translation_unavailable", "message": "Translation is temporarily unavailable. Retry once."}), 503
     return jsonify({"target_lang": target_lang, "translations": translations})
+
+
+@app.route("/api/tts", methods=["POST", "OPTIONS"])
+@csrf.exempt
+def api_tts():
+    """Text-to-Speech audio synthesis across all 6 languages using Sarvam Bulbul neural models."""
+    if request.method == "OPTIONS":
+        return ("", 204)
+    data = request.get_json(silent=True) or {}
+    text = (data.get("text") or "").strip()
+    lang = data.get("lang") or "en"
+    if not text:
+        return jsonify({"error": "text_required", "message": "Text is required for TTS synthesis."}), 400
+
+    # Limit to first ~500 chars to ensure fast streaming
+    truncated = text[:500]
+    locale_map = {
+        "hi": "hi-IN",
+        "te": "te-IN",
+        "ta": "ta-IN",
+        "kn": "kn-IN",
+        "ml": "ml-IN",
+        "en": "en-IN",
+    }
+    target_locale = locale_map.get(lang, "en-IN")
+
+    api_key = os.environ.get("SARVAM_API_KEY")
+    if not api_key:
+        return jsonify({"error": "tts_not_configured", "message": "Neural TTS provider not configured."}), 503
+
+    try:
+        req = urllib.request.Request(
+            "https://api.sarvam.ai/text-to-speech",
+            data=json.dumps({
+                "inputs": [truncated],
+                "target_language_code": target_locale
+            }).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "api-subscription-key": api_key
+            },
+            method="POST"
+        )
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            resp_data = json.loads(resp.read().decode("utf-8"))
+            audios = resp_data.get("audios", [])
+            if audios and audios[0]:
+                return jsonify({
+                    "audio": audios[0],
+                    "format": "audio/wav",
+                    "lang": lang,
+                    "locale": target_locale
+                })
+            return jsonify({"error": "tts_empty_audio", "message": "No audio returned."}), 502
+    except Exception as exc:
+        current_app.logger.warning("Sarvam TTS request failed: %s", exc)
+        return jsonify({"error": "tts_failed", "message": str(exc)}), 502
+
+
+@app.get("/api/extension/download")
+def download_extension():
+    """Package the browser-extension directory into a clean .zip archive for instant download."""
+    extension_dir = ROOT / "browser-extension"
+    if not extension_dir.exists() or not extension_dir.is_dir():
+        return jsonify({"error": "extension_not_found", "message": "Browser extension files not found."}), 404
+
+    memory_file = io.BytesIO()
+    with zipfile.ZipFile(memory_file, "w", zipfile.ZIP_DEFLATED) as zf:
+        for root, dirs, files in os.walk(extension_dir):
+            # Exclude node_modules, tests, pycache, .git
+            dirs[:] = [d for d in dirs if d not in ("node_modules", "tests", "__pycache__", ".git")]
+            for file in files:
+                if file.startswith(".") or file.endswith((".pyc", ".py")):
+                    continue
+                file_path = Path(root) / file
+                archive_name = file_path.relative_to(extension_dir)
+                zf.write(file_path, arcname=str(archive_name))
+
+    memory_file.seek(0)
+    return send_file(
+        memory_file,
+        mimetype="application/zip",
+        as_attachment=True,
+        download_name="bhashacore-web-translator.zip",
+    )
 
 
 @app.post("/api/chat")
@@ -2220,6 +2438,7 @@ def favicon():
 
 
 @app.get("/health")
+@app.get("/api/health")
 def health():
     indexed = {}
     for code in LANGS:

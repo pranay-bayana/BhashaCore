@@ -15,8 +15,14 @@ async function refresh() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   tabId = tab?.id;
   try { $('domain').textContent = new URL(tab.url).hostname || 'Current website'; } catch (_) { $('domain').textContent = 'Restricted page'; }
-  const prefs = await chrome.storage.local.get({ targetLang: 'hi', autoTranslate: false, floating: false });
+  const prefs = await chrome.storage.local.get({ targetLang: 'hi', autoTranslate: false, floating: false, quickTranslate: false, apiBaseUrl: 'http://127.0.0.1:8001' });
   $('language').value = prefs.targetLang; $('auto').checked = prefs.autoTranslate; $('floating').checked = prefs.floating;
+  if ($('quick')) $('quick').checked = prefs.quickTranslate;
+  if ($('quick')) $('quick').addEventListener('change', () => chrome.storage.local.set({ quickTranslate: $('quick').checked }));
+  if ($('server')) {
+    $('server').value = prefs.apiBaseUrl;
+    $('server').addEventListener('change', () => chrome.storage.local.set({ apiBaseUrl: $('server').value }));
+  }
   $('language').addEventListener('change', () => chrome.storage.local.set({ targetLang: $('language').value }));
   $('auto').addEventListener('change', async () => {
     if ($('auto').checked) {

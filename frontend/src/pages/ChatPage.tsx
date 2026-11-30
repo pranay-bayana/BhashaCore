@@ -535,11 +535,11 @@ export const ChatPage: React.FC<ChatPageProps> = ({ onNavigate, user, onOpenAuth
           messages={messages}
           title={title}
           isStreaming={isStreaming}
-          onSelectPromptStarter={(question) => {
+          onSelectPromptStarter={(question, langCode) => {
             handleSendMessage(question, {
-              inputLang: 'auto',
+              inputLang: langCode || 'auto',
               inputStyle: 'auto',
-              answerLang: null,
+              answerLang: langCode && langCode !== 'auto' ? langCode : null,
               answerScript: 'native',
             });
           }}

@@ -14,7 +14,14 @@ import {
   Cpu,
   Layers,
   Database,
-  Plus
+  Plus,
+  Volume2,
+  VolumeX,
+  Download,
+  FileCode,
+  FileText,
+  Printer,
+  Gauge
 } from 'lucide-react';
 
 interface ChatWorkspaceProps {
@@ -42,10 +49,251 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
   onOpenAuthModal,
   user,
 }) => {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const exportMenuRef = useRef<HTMLDivElement>(null);
+  const activeAudioRef = useRef<HTMLAudioElement | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [expandedSources, setExpandedSources] = useState<Record<string, boolean>>({});
+  const [speakingIndex, setSpeakingIndex] = useState<number | null>(null);
+  const [speechRate, setSpeechRate] = useState<number>(1.0);
+  const [exportMenuOpen, setExportMenuOpen] = useState<boolean>(false);
+
+  const speechRates = [1.0, 1.25, 1.5, 0.75];
+
+  // Preload speech synthesis voices for crisp, natural pronunciation across all 6 languages
+  useEffect(() => {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.getVoices();
+      const onVoicesChanged = () => {
+        window.speechSynthesis.getVoices();
+      };
+      window.speechSynthesis.addEventListener('voiceschanged', onVoicesChanged);
+      return () => {
+        window.speechSynthesis.removeEventListener('voiceschanged', onVoicesChanged);
+      };
+    }
+  }, []);
+
+  // Close export menu when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(event.target as Node)) {
+        setExportMenuOpen(false);
+      }
+    };
+    if (exportMenuOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [exportMenuOpen]);
+
+  // Stop active speech when switching chats or unmounting
+  useEffect(() => {
+    return () => {
+      if (activeAudioRef.current) {
+        try { activeAudioRef.current.pause(); } catch (_) {}
+        activeAudioRef.current = null;
+      }
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, [title]);
+
+  // Clean and speak out assistant answer text with configurable playback speed
+  const handleSpeak = (text: string, index: number, langCode?: string, overrideRate?: number) => {
+    if (activeAudioRef.current) {
+      try { activeAudioRef.current.pause(); activeAudioRef.current.currentTime = 0; } catch (_) {}
+      activeAudioRef.current = null;
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+
+    if (speakingIndex === index && overrideRate === undefined) {
+      setSpeakingIndex(null);
+      return;
+    }
+
+    // Clean citation marks, markdown asterisks, URLs, and hashtags for clean, fluent speech
+    const cleanText = text
+      .replace(/\[\d+\]/g, '') // strip [1], [2] citations
+      .replace(/[*_#`~>]/g, '') // strip markdown markers
+      .replace(/https?:\/\/\S+/g, '') // strip bare links
+      .replace(/•|\-/g, ' ')
+      .trim();
+
+    if (!cleanText) return;
+
+    // Map language code or detect script
+    const langMap: Record<string, string> = {
+      hi: 'hi-IN',
+      te: 'te-IN',
+      ta: 'ta-IN',
+      kn: 'kn-IN',
+      ml: 'ml-IN',
+      en: 'en-IN',
+    };
+
+    let targetLocale = langCode && langMap[langCode] ? langMap[langCode] : 'en-IN';
+    if (/[\u0900-\u097F]/.test(cleanText)) targetLocale = 'hi-IN';
+    else if (/[\u0C00-\u0C7F]/.test(cleanText)) targetLocale = 'te-IN';
+    else if (/[\u0B80-\u0BFF]/.test(cleanText)) targetLocale = 'ta-IN';
+    else if (/[\u0C80-\u0CFF]/.test(cleanText)) targetLocale = 'kn-IN';
+    else if (/[\u0D00-\u0D7F]/.test(cleanText)) targetLocale = 'ml-IN';
+
+    const activeRate = overrideRate !== undefined ? overrideRate : speechRate;
+    setSpeakingIndex(index);
+
+    const fallbackSynthesis = () => {
+      if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+        setSpeakingIndex(null);
+        return;
+      }
+      try {
+        const utterance = new SpeechSynthesisUtterance(cleanText);
+        utterance.lang = targetLocale;
+        utterance.rate = Math.max(0.5, Math.min(2.0, activeRate * 0.95));
+        utterance.pitch = 1.0;
+
+        const voices = window.speechSynthesis.getVoices();
+        const prefix = targetLocale.split('-')[0];
+        const matchedVoice = voices.find((v) => v.lang === targetLocale || v.lang.startsWith(prefix));
+        if (matchedVoice) {
+          utterance.voice = matchedVoice;
+        }
+
+        utterance.onend = () => setSpeakingIndex(null);
+        utterance.onerror = () => setSpeakingIndex(null);
+        window.speechSynthesis.speak(utterance);
+      } catch (_) {
+        setSpeakingIndex(null);
+      }
+    };
+
+    // First attempt studio-grade neural TTS via /api/tts
+    const langShort = targetLocale.split('-')[0];
+    fetch('/api/tts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-BhashaCore-Extension': '1' },
+      body: JSON.stringify({ text: cleanText.slice(0, 500), lang: langShort }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && data.audio) {
+          const audio = new Audio('data:audio/wav;base64,' + data.audio);
+          audio.playbackRate = Math.max(0.5, Math.min(2.0, activeRate));
+          activeAudioRef.current = audio;
+          audio.onended = () => {
+            activeAudioRef.current = null;
+            setSpeakingIndex(null);
+          };
+          audio.onerror = () => {
+            activeAudioRef.current = null;
+            fallbackSynthesis();
+          };
+          audio.play().catch(() => fallbackSynthesis());
+        } else {
+          fallbackSynthesis();
+        }
+      })
+      .catch(() => fallbackSynthesis());
+  };
+
+  // Cycle speech playback speed: 1.0x -> 1.25x -> 1.5x -> 0.75x -> 1.0x
+  const cycleSpeechRate = () => {
+    setSpeechRate((prevRate) => {
+      const idx = speechRates.indexOf(prevRate);
+      const nextRate = speechRates[(idx + 1) % speechRates.length];
+      if (speakingIndex !== null && messages[speakingIndex]) {
+        handleSpeak(messages[speakingIndex].content, speakingIndex, messages[speakingIndex].answer_lang || messages[speakingIndex].lang, nextRate);
+      }
+      return nextRate;
+    });
+  };
+
+  // 1-Click Transcript Export (Markdown, Text, Print/PDF)
+  const handleExportChat = (format: 'markdown' | 'text' | 'print') => {
+    if (messages.length === 0) return;
+
+    if (format === 'print') {
+      window.print();
+      return;
+    }
+
+    const conversationTitle = title || 'bhashacore-chat';
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const safeTitle = conversationTitle.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/(^-|-$)/g, '');
+
+    if (format === 'markdown') {
+      let md = `# ${conversationTitle}\n\n`;
+      md += `*Exported from BhashaCore Multilingual Research Platform on ${new Date().toLocaleString()}*\n`;
+      md += `*Model: sarvam-105b-conversations | RAG Grounded IndicQA & IndicCorp v2*\n\n`;
+      md += `---\n\n`;
+
+      messages.forEach((msg) => {
+        if (msg.role === 'user') {
+          md += `### 👤 User\n\n${msg.content}\n\n`;
+        } else {
+          md += `### 🤖 BhashaCore Assistant\n\n${msg.content}\n\n`;
+          if (msg.citations && msg.citations.length > 0) {
+            md += `#### 📚 Sources & Citations:\n`;
+            msg.citations.forEach((c, ci) => {
+              const scoreText = c.score !== undefined ? ` (BM25: ${typeof c.score === 'number' ? c.score.toFixed(2) : c.score})` : '';
+              md += `- **[${ci + 1}] ${c.pid || c.id || `doc_${ci + 1}`}**${scoreText}: ${c.text}\n`;
+            });
+            md += `\n`;
+          }
+        }
+        md += `---\n\n`;
+      });
+
+      const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${safeTitle || 'bhashacore-chat'}-${timestamp.slice(0, 10)}.md`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } else if (format === 'text') {
+      let txt = `=========================================================\n`;
+      txt += `BHASHACORE MULTILINGUAL RESEARCH CHAT: ${conversationTitle.toUpperCase()}\n`;
+      txt += `Exported: ${new Date().toLocaleString()}\n`;
+      txt += `=========================================================\n\n`;
+
+      messages.forEach((msg) => {
+        if (msg.role === 'user') {
+          txt += `[YOU]:\n${msg.content}\n\n`;
+        } else {
+          txt += `[BHASHACORE ASSISTANT]:\n${msg.content}\n\n`;
+          if (msg.citations && msg.citations.length > 0) {
+            txt += `[SOURCES & CITATIONS]:\n`;
+            msg.citations.forEach((c, ci) => {
+              const scoreText = c.score !== undefined ? ` [BM25: ${typeof c.score === 'number' ? c.score.toFixed(2) : c.score}]` : '';
+              txt += `  (${ci + 1}) ${c.pid || c.id || `doc_${ci + 1}`}${scoreText}: ${c.text}\n`;
+            });
+            txt += `\n`;
+          }
+        }
+        txt += `---------------------------------------------------------\n\n`;
+      });
+
+      const blob = new Blob([txt], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${safeTitle || 'bhashacore-chat'}-${timestamp.slice(0, 10)}.txt`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+  };
 
   // Auto-scroll on new messages, streaming chunks, or guest limit card appearance
   useEffect(() => {
@@ -68,10 +316,10 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
   };
 
   const starterQuestions = [
-    { text: t('chat_sample_q1') || 'What is photosynthesis?', lang: 'auto', label: '1' },
-    { text: t('chat_sample_q2') || 'List major government schemes in India', lang: 'auto', label: '2' },
-    { text: t('chat_sample_q3') || 'How to maintain a healthy lifestyle?', lang: 'auto', label: '3' },
-    { text: t('chat_sample_q4') || 'Explain climate change in simple terms', lang: 'auto', label: '4' },
+    { text: t('chat_sample_q1') || 'What is photosynthesis?', lang: language, label: '1' },
+    { text: t('chat_sample_q2') || 'List major government schemes in India', lang: language, label: '2' },
+    { text: t('chat_sample_q3') || 'How to maintain a healthy lifestyle?', lang: language, label: '3' },
+    { text: t('chat_sample_q4') || 'Explain climate change in simple terms', lang: language, label: '4' },
   ];
 
   const isEmpty = messages.length === 0;
@@ -107,6 +355,65 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
 
         {/* Action Controls on Toolbar Right */}
         <div className="flex items-center gap-2">
+          {/* 1-Click Transcript Export Dropdown */}
+          <div className="relative" ref={exportMenuRef}>
+            <button
+              id="toolbarExportBtn"
+              type="button"
+              onClick={() => setExportMenuOpen(!exportMenuOpen)}
+              disabled={isEmpty}
+              className={`px-2.5 py-1 rounded-xl glass-subtle border border-border-subtle hover:border-accent-lime/40 flex items-center gap-1.5 text-xs font-medium transition-all active:scale-95 cursor-pointer ${
+                isEmpty
+                  ? 'opacity-40 cursor-not-allowed text-text-muted'
+                  : 'text-text-secondary hover:text-text-primary hover:bg-black/05 dark:hover:bg-white/05'
+              }`}
+              title={isEmpty ? (t('chat_export_empty') || 'No messages to export') : (t('chat_export') || 'Export transcript')}
+            >
+              <Download className="w-3.5 h-3.5 text-accent-lime" />
+              <span className="hidden sm:inline">{t('chat_export') || 'Export'}</span>
+              <ChevronDown className={`w-3 h-3 text-text-muted transition-transform duration-200 ${exportMenuOpen ? 'rotate-180 text-accent-lime' : ''}`} />
+            </button>
+
+            {exportMenuOpen && (
+              <div
+                id="exportDropdownMenu"
+                className="absolute right-0 mt-1.5 w-52 rounded-xl glass-panel border border-border-subtle shadow-glass-md py-1.5 z-50 animate-in fade-in slide-in-from-top-1 duration-150 backdrop-blur-xl bg-bg/95"
+              >
+                <div className="px-3 py-1.5 text-[10px] font-bold text-accent-lime uppercase tracking-wider border-b border-border-subtle">
+                  {t('chat_export_title') || 'Export Conversation'}
+                </div>
+                <button
+                  id="exportMarkdownBtn"
+                  type="button"
+                  onClick={() => { handleExportChat('markdown'); setExportMenuOpen(false); }}
+                  className="w-full text-left px-3 py-2 text-xs text-text-secondary hover:text-text-primary hover:bg-accent-lime/10 flex items-center gap-2 cursor-pointer transition-colors"
+                >
+                  <FileCode className="w-3.5 h-3.5 text-accent-lime" />
+                  <span>{t('export_markdown') || 'Markdown (.md)'}</span>
+                </button>
+                <button
+                  id="exportTextBtn"
+                  type="button"
+                  onClick={() => { handleExportChat('text'); setExportMenuOpen(false); }}
+                  className="w-full text-left px-3 py-2 text-xs text-text-secondary hover:text-text-primary hover:bg-accent-lime/10 flex items-center gap-2 cursor-pointer transition-colors"
+                >
+                  <FileText className="w-3.5 h-3.5 text-accent-emerald" />
+                  <span>{t('export_text') || 'Plain Text (.txt)'}</span>
+                </button>
+                <div className="my-1 border-t border-border-subtle" />
+                <button
+                  id="exportPrintBtn"
+                  type="button"
+                  onClick={() => { handleExportChat('print'); setExportMenuOpen(false); }}
+                  className="w-full text-left px-3 py-2 text-xs text-text-secondary hover:text-text-primary hover:bg-accent-lime/10 flex items-center gap-2 cursor-pointer transition-colors"
+                >
+                  <Printer className="w-3.5 h-3.5 text-accent-teal" />
+                  <span>{t('export_print') || 'Print / Save as PDF'}</span>
+                </button>
+              </div>
+            )}
+          </div>
+
           {onNewChat && (
             <button
               id="toolbarNewChatBtn"
@@ -155,6 +462,7 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
               {SUPPORTED_LANGUAGES.map((l) => (
                 <button
                   key={l.code}
+                  id={`heroLangChip-${l.code}`}
                   onClick={() => onSelectPromptStarter(l.sampleQuestion, l.code)}
                   className="px-3.5 py-1.5 rounded-2xl glass-subtle hover:glass-elevated border border-border-subtle hover:border-accent-lime/50 text-xs text-text-secondary hover:text-text-primary active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
                 >
@@ -321,24 +629,62 @@ export const ChatWorkspace: React.FC<ChatWorkspaceProps> = ({
                           Grounded in IndicQA + IndicCorp v2
                         </span>
 
-                        <button
-                          type="button"
-                          onClick={() => handleCopy(msg.content, `msg-${index}`)}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg hover:bg-black/05 dark:hover:bg-white/[0.06] hover:text-text-primary transition-colors text-xs"
-                          title={t('chat_copy_tooltip') || 'Copy answer'}
-                        >
-                          {copiedId === `msg-${index}` ? (
-                            <>
-                              <Check className="w-3 h-3 text-accent-emerald" />
-                              <span className="text-accent-emerald font-medium">{t('chat_copied') || 'Copied'}</span>
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="w-3 h-3" />
-                              <span>{t('chat_copy') || 'Copy'}</span>
-                            </>
-                          )}
-                        </button>
+                        <div className="flex items-center gap-1.5">
+                          {/* Speaker / Read Aloud Button */}
+                          <button
+                            type="button"
+                            onClick={() => handleSpeak(msg.content, index, msg.answer_lang || msg.lang)}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg transition-colors text-xs cursor-pointer active:scale-95 ${
+                              speakingIndex === index
+                                ? 'bg-accent-lime/20 text-accent-lime font-medium border border-accent-lime/40 animate-pulse'
+                                : 'hover:bg-black/05 dark:hover:bg-white/[0.06] hover:text-text-primary text-text-muted'
+                            }`}
+                            title={speakingIndex === index ? (t('chat_stop_speaking') || 'Stop reading aloud') : (t('chat_read_aloud') || 'Read aloud')}
+                          >
+                            {speakingIndex === index ? (
+                              <>
+                                <VolumeX className="w-3.5 h-3.5 text-accent-lime" />
+                                <span className="text-accent-lime">{t('chat_stop_speaking') || 'Stop'}</span>
+                              </>
+                            ) : (
+                              <>
+                                <Volume2 className="w-3.5 h-3.5" />
+                                <span>{t('chat_read_aloud') || 'Read aloud'}</span>
+                              </>
+                            )}
+                          </button>
+
+                          {/* Speech Speed Controller Pill */}
+                          <button
+                            type="button"
+                            id={`speechSpeedBtn-${index}`}
+                            onClick={cycleSpeechRate}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg glass-subtle border border-border-subtle hover:border-accent-lime/40 hover:text-accent-lime text-text-secondary transition-all active:scale-95 cursor-pointer text-xs font-mono font-semibold"
+                            title={`${t('chat_speed_label') || 'Playback speed'}: ${speechRate}x (click to change)`}
+                          >
+                            <Gauge className="w-3 h-3 text-accent-lime" />
+                            <span>{speechRate}x</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleCopy(msg.content, `msg-${index}`)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg hover:bg-black/05 dark:hover:bg-white/[0.06] hover:text-text-primary transition-colors text-xs cursor-pointer active:scale-95"
+                            title={t('chat_copy_tooltip') || 'Copy answer'}
+                          >
+                            {copiedId === `msg-${index}` ? (
+                              <>
+                                <Check className="w-3 h-3 text-accent-emerald" />
+                                <span className="text-accent-emerald font-medium">{t('chat_copied') || 'Copied'}</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3 h-3" />
+                                <span>{t('chat_copy') || 'Copy'}</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
                       </div>
                     )}
                   </div>

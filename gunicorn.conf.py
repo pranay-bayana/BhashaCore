@@ -1,5 +1,7 @@
 import os
 
+os.environ["OBJC_DISABLE_INITIALIZE_FORK_SAFETY"] = "YES"
+
 bind = "0.0.0.0:" + os.environ.get("PORT", "8001")
 # Keep local development within a modest process budget. Hosting platforms can
 # set WEB_CONCURRENCY explicitly after sizing the instance and Redis pool.
