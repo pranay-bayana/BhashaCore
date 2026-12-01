@@ -436,7 +436,70 @@ WEB_TRANSLATION_DICTIONARY: dict[str, dict[str, str]] = {
     "loading": {"hi": "लोड हो रहा है...", "te": "లోడ్ అవుతోంది...", "ta": "ஏற்றுகிறது...", "kn": "ಲೋಡ್ ಆಗುತ್ತಿದೆ...", "ml": "ലോഡ് ചെയ്യുന്നു...", "en": "Loading..."},
     "error": {"hi": "त्रुटि", "te": "లోపం", "ta": "பிழை", "kn": "ದೋಷ", "ml": "പിശക്", "en": "Error"},
     "success": {"hi": "सफलता", "te": "విజయం", "ta": "வெற்றி", "kn": "ಯಶಸ್ಸು", "ml": "വിജയം", "en": "Success"},
+    "apply now": {"hi": "अभी आवेदन करें", "te": "ఇప్పుడే దరఖాస్తు చేసుకోండి", "ta": "இப்போது விண்ணப்பிக்கவும்", "kn": "ಈಗಲೇ ಅರ್ಜಿ ಸಲ್ಲಿಸಿ", "ml": "ഇപ്പോൾ അപേക്ഷിക്കുക", "en": "Apply Now"},
+    "apply online": {"hi": "ऑनलाइन आवेदन करें", "te": "ఆన్‌లైన్‌లో దరఖాస్తు చేసుకోండి", "ta": "ஆன்லைனில் விண்ணப்பிக்கவும்", "kn": "ಆನ್‌ಲೈನ್‌ನಲ್ಲಿ ಅರ್ಜಿ ಸಲ್ಲಿಸಿ", "ml": "ഓൺലൈനായി അപേക്ഷിക്കുക", "en": "Apply Online"},
+    "citizen services": {"hi": "नागरिक सेवाएं", "te": "పౌర సేవలు", "ta": "குடிமக்கள் சேவைகள்", "kn": "ನಾಗರಿಕ ಸೇವೆಗಳು", "ml": "പൗര സേവനങ്ങൾ", "en": "Citizen Services"},
+    "public welfare": {"hi": "लोक कल्याण", "te": "ప్రజా సంక్షేమం", "ta": "பொது நலன்", "kn": "ಸಾರ್ವಜನಿಕ ಕಲ್ಯಾಣ", "ml": "പൊതുജനക്ഷേമം", "en": "Public Welfare"},
+    "emergency": {"hi": "आपातकालीन", "te": "అత్యవసర", "ta": "அவசரம்", "kn": "ತುರ್ತು", "ml": "അടിയന്തിരം", "en": "Emergency"},
+    "emergency services": {"hi": "आपातकालीन सेवाएं", "te": "అత్యవసర సేవలు", "ta": "அவசர சேவைகள்", "kn": "ತುರ್ತು ಸೇವೆಗಳು", "ml": "അടിയന്തര സേവനങ്ങൾ", "en": "Emergency Services"},
+    "quick links": {"hi": "त्वरित लिंक", "te": "త్వరిత లింకులు", "ta": "விரைவு இணைப்புகள்", "kn": "ತ್ವರಿತ ಲಿಂಕ್‌ಗಳು", "ml": "ദ്രുത ലിങ്കുകൾ", "en": "Quick Links"},
+    "need assistance?": {"hi": "सहायता चाहिए?", "te": "సహాయం కావాలా?", "ta": "உதவி தேவையா?", "kn": "ಸಹಾಯ ಬೇಕೇ?", "ml": "സഹായം ആവശ്യമുണ്ടോ?", "en": "Need Assistance?"},
+    "call toll free": {"hi": "टोल फ्री कॉल करें", "te": "టోల్ ఫ్రీకి కాల్ చేయండి", "ta": "கட்டணமில்லா அழைப்பு", "kn": "ಟೋಲ್ ಫ್ರೀ ಕರೆ ಮಾಡಿ", "ml": "ടോൾ ഫ്രീ വിളിക്കുക", "en": "Call Toll Free"},
+    "call now": {"hi": "अभी कॉल करें", "te": "ఇప్పుడే కాల్ చేయండి", "ta": "இப்போது அழைக்கவும்", "kn": "ಈಗಲೇ ಕರೆ ಮಾಡಿ", "ml": "ഇപ്പോൾ വിളിക്കുക", "en": "Call Now"},
+    "education": {"hi": "शिक्षा", "te": "విద్య", "ta": "கல்வி", "kn": "ಶಿಕ್ಷಣ", "ml": "വിദ്യാഭ്യാസം", "en": "Education"},
+    "healthcare": {"hi": "स्वास्थ्य सेवा", "te": "ఆరోగ్య సంరక్షణ", "ta": "சுகாதாரம்", "kn": "ಆರೋಗ್ಯ ರಕ್ಷಣೆ", "ml": "ಆరోగ్య సంരക്ഷണം", "en": "Healthcare"},
+    "agriculture": {"hi": "कृषि", "te": "వ్యవసాయం", "ta": "வேளாண்மை", "kn": "ಕೃಷಿ", "ml": "കൃഷി", "en": "Agriculture"},
+    "technology": {"hi": "प्रौद्योगिकी", "te": "సాంకేతికత", "ta": "தொழில்நுட்பம்", "kn": "ತಂತ್ರಜ್ಞಾನ", "ml": "സാങ്കേതികവിദ്യ", "en": "Technology"},
+    "portal": {"hi": "पोर्टल", "te": "పోర్టల్", "ta": "இணையதளம்", "kn": "ಪೋರ್ಟಲ್", "ml": "പോർട്ടൽ", "en": "Portal"},
+    "digital portal": {"hi": "डिजिटल पोर्टल", "te": "డిజిటల్ పోర్టల్", "ta": "டிஜிட்டல் இணையதளம்", "kn": "ಡಿಜಿಟಲ್ ಪೋರ್ಟಲ್", "ml": "ഡിജിറ്റൽ പോർട്ടൽ", "en": "Digital Portal"},
+    "government": {"hi": "सरकार", "te": "ప్రభుత్వం", "ta": "அரசு", "kn": "ಸರ್ಕಾರ", "ml": "സർക്കാർ", "en": "Government"},
+    "dashboard": {"hi": "डैशबोर्ड", "te": "డాష్‌బోర్డ్", "ta": "டாஷ்போர்டு", "kn": "ಡ್ಯಾಶ್‌ಬೋರ್ಡ್", "ml": "ഡാഷ്‌ബോർഡ്", "en": "Dashboard"},
+    "notifications": {"hi": "सूचनाएं", "te": "నోటిఫికేషన్‌లు", "ta": "அறிவிப்புகள்", "kn": "ಅಧಿಸೂಚನೆಗಳು", "ml": "അറിയിപ്പുകൾ", "en": "Notifications"},
+    "all rights reserved": {"hi": "सर्वाधिकार सुरक्षित", "te": "అన్ని హక్కులూ ప్రత్యేకించబడ్డాయి", "ta": "அனைத்து உரிமைகளும் பாதுகாக்கப்பட்டவை", "kn": "ಎಲ್ಲಾ ಹಕ್ಕುಗಳನ್ನು ಕಾಯ್ದಿರಿಸಲಾಗಿದೆ", "ml": "എല്ലാ അവകാശങ്ങളും നിക്ഷിപ്തം", "en": "All rights reserved"},
+    "continue": {"hi": "जारी रखें", "te": "కొనసాగించండి", "ta": "தொடரவும்", "kn": "ಮುಂದುವರಿಸಿ", "ml": "തുടരുക", "en": "Continue"},
+    "confirm": {"hi": "पुष्टि करें", "te": "నిర్ధారించండి", "ta": "உறுதிப்படுத்துக", "kn": "ಖಚಿತಪಡಿಸಿ", "ml": "സ്ഥിരീകരിക്കുക", "en": "Confirm"},
+    "select": {"hi": "चुनें", "te": "ఎంచుకోండి", "ta": "தேர்ந்தெடு", "kn": "ಆಯ್ಕೆಮಾಡಿ", "ml": "തിരഞ്ഞെടുക്കുക", "en": "Select"},
+    "explore services": {"hi": "सेवाएं देखें", "te": "సేవలను చూడండి", "ta": "சேவைகளை ஆராய்க", "kn": "ಸೇವೆಗಳನ್ನು ಅನ್ವೇಷಿಸಿ", "ml": "സേവനങ്ങൾ കാണുക", "en": "Explore Services"},
+    "status": {"hi": "स्थिति", "te": "స్థితి", "ta": "நிலை", "kn": "ಸ್ಥಿತಿ", "ml": "നില", "en": "Status"},
+    "details": {"hi": "विवरण", "te": "వివరాలు", "ta": "விவரங்கள்", "kn": "ವಿವರಗಳು", "ml": "വിശദാംശങ്ങൾ", "en": "Details"},
+    "updated": {"hi": "अद्यतन", "te": "నవీకరించబడింది", "ta": "புதுப்பிக்கப்பட்டது", "kn": "ನವೀಕರಿಸಲಾಗಿದೆ", "ml": "അപ്ഡേറ്റ് ചെയ്തു", "en": "Updated"},
 }
+
+# High-speed thread-safe in-memory LRU translation cache
+_TRANSLATION_CACHE: dict[tuple[str, str], str] = {}
+_TRANSLATION_CACHE_LOCK = Lock()
+_MAX_TRANSLATION_CACHE_SIZE = 10_000
+
+def _get_cached_translation(target_lang: str, text: str) -> str | None:
+    norm = text.strip()
+    if not norm:
+        return ""
+    with _TRANSLATION_CACHE_LOCK:
+        cached = _TRANSLATION_CACHE.get((target_lang, norm))
+        if cached is not None:
+            return cached
+    # Fast-path dictionary lookup with punctuation preservation
+    lower_norm = norm.lower().rstrip(":.!?")
+    if lower_norm in WEB_TRANSLATION_DICTIONARY and target_lang in WEB_TRANSLATION_DICTIONARY[lower_norm]:
+        trans = WEB_TRANSLATION_DICTIONARY[lower_norm][target_lang]
+        if norm and norm[-1] in ":.!?":
+            trans += norm[-1]
+        with _TRANSLATION_CACHE_LOCK:
+            if len(_TRANSLATION_CACHE) < _MAX_TRANSLATION_CACHE_SIZE:
+                _TRANSLATION_CACHE[(target_lang, norm)] = trans
+        return trans
+    return None
+
+def _set_cached_translation(target_lang: str, text: str, trans: str) -> None:
+    norm = text.strip()
+    if not norm or not trans:
+        return
+    with _TRANSLATION_CACHE_LOCK:
+        if len(_TRANSLATION_CACHE) >= _MAX_TRANSLATION_CACHE_SIZE:
+            keys_to_drop = list(_TRANSLATION_CACHE.keys())[:2500]
+            for k in keys_to_drop:
+                _TRANSLATION_CACHE.pop(k, None)
+        _TRANSLATION_CACHE[(target_lang, norm)] = trans
 
 
 def _fallback_translate_segments(target_lang: str, segments: list[dict[str, str]]) -> list[dict[str, str]]:
@@ -552,11 +615,36 @@ def _translate_segments(target_lang: str, segments: list[dict[str, str]]) -> lis
     if not segments:
         return []
 
+    resolved: dict[str, str] = {}
+    unresolved: list[dict[str, str]] = []
+
+    # Tier 1 & 2: Instant Cache & Dictionary Resolution (< 0.1ms)
+    for s in segments:
+        text = s.get("text", "")
+        cached = _get_cached_translation(target_lang, text)
+        if cached is not None:
+            resolved[s["id"]] = cached
+        else:
+            unresolved.append(s)
+
+    # If all segments were resolved via Tier 1/2, return instantly without network overhead!
+    if not unresolved:
+        return [{"id": s["id"], "text": resolved[s["id"]]} for s in segments]
+
+    # Tier 3: LLM generation for remaining unmapped segments
+    if not HAS_LLM:
+        fallback_res = _fallback_translate_segments(target_lang, unresolved)
+        for item in fallback_res:
+            resolved[item["id"]] = item["text"]
+            original_text = next((s["text"] for s in unresolved if s["id"] == item["id"]), "")
+            _set_cached_translation(target_lang, original_text, item["text"])
+        return [{"id": s["id"], "text": resolved.get(s["id"], s.get("text", ""))} for s in segments]
+
     lang_meta = LANGS.get(target_lang, LANGS.get("hi", {"name": "Hindi", "script": "Devanagari"}))
     language_name = lang_meta["name"]
     script_name = lang_meta.get("script", "native")
 
-    payload = json.dumps(segments, ensure_ascii=False, separators=(",", ":"))
+    payload = json.dumps(unresolved, ensure_ascii=False, separators=(",", ":"))
     messages = [
         {
             "role": "system",
@@ -575,12 +663,14 @@ def _translate_segments(target_lang: str, segments: list[dict[str, str]]) -> lis
         {"role": "user", "content": payload},
     ]
 
-    if not HAS_LLM:
-        return _fallback_translate_segments(target_lang, segments)
-
-    # Keep translation prompts bounded independently of long-form RAG answers.
     content = _live_provider_answer(messages, max_tokens=min(2048, MAX_OUT_TOKENS))
-    return _parse_translation_result(content, {segment["id"] for segment in segments}, segments)
+    llm_results = _parse_translation_result(content, {segment["id"] for segment in unresolved}, unresolved)
+    for item in llm_results:
+        resolved[item["id"]] = item["text"]
+        original_text = next((s["text"] for s in unresolved if s["id"] == item["id"]), "")
+        _set_cached_translation(target_lang, original_text, item["text"])
+
+    return [{"id": s["id"], "text": resolved.get(s["id"], s.get("text", ""))} for s in segments]
 
 
 def _public_provider_error(exc: Exception) -> tuple[dict, int]:
@@ -1258,7 +1348,7 @@ def translation_preflight():
 
 @app.post("/api/translate")
 @csrf.exempt
-@limiter.limit("120 per hour")
+@limiter.limit("600 per hour")
 def api_translate():
     """Translate a bounded extension batch without RAG, history, or chat quota.
 

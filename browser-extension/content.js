@@ -6,6 +6,7 @@
   const DEFAULT_API_BASE = 'http://127.0.0.1:8001';
   const ALLOWED_API_BASES = new Set([DEFAULT_API_BASE, 'https://bhashacore.onrender.com', 'http://localhost:8001']);
   const ATTRIBUTES = ['title', 'aria-label', 'placeholder'];
+  const clientTranslationCache = new Map();
   const state = {
     status: 'original', targetLang: null, translating: null, observer: null, timer: null,
     originals: new Map(), attributeOriginals: new Map(), queued: new Set(), applying: false,
@@ -83,26 +84,32 @@
     if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
       try {
         const bgRes = await new Promise((resolve) => {
-          chrome.runtime.sendMessage(
-            {
-              type: 'translate-segments',
-              targetLang,
-              segments: items.map(({ id, text }) => ({ id, text })),
-            },
-            (res) => {
-              if (chrome.runtime.lastError) {
-                resolve(null);
-              } else {
-                resolve(res);
+          let settled = false;
+          const done = (val) => { if (!settled) { settled = true; resolve(val); } };
+          try {
+            const ret = chrome.runtime.sendMessage(
+              {
+                type: 'translate-segments',
+                targetLang,
+                segments: items.map(({ id, text }) => ({ id, text })),
+              },
+              (res) => {
+                done(chrome.runtime.lastError ? null : res);
               }
+            );
+            if (ret && typeof ret.then === 'function') {
+              ret.then((res) => done(res || null)).catch(() => done(null));
             }
-          );
+          } catch (_) {
+            done(null);
+          }
+          setTimeout(() => done(null), 350);
         });
 
         if (bgRes?.ok && bgRes.payload) {
           return Core.validateResponse(bgRes.payload, new Set(items.map((item) => item.id)));
-        } else if (bgRes && !bgRes.ok) {
-          throw new Error(bgRes.error || 'Translation request rejected');
+        } else if (bgRes && !bgRes.ok && bgRes.error) {
+          throw new Error(bgRes.error);
         }
       } catch (err) {
         if (err.message && !err.message.includes('Could not establish connection')) {
@@ -158,18 +165,62 @@
   }
 
   async function translateItems(items, targetLang) {
+    if (!items || !items.length) return { translatedCount: 0, failed: 0 };
     let translatedCount = 0;
     let failed = 0;
-    const batches = Core.batch(items, 25, 6000);
-    // Process batches in small concurrent chunks (2 at a time) for fast, reliable full-page translation
-    for (let i = 0; i < batches.length; i += 2) {
-      const currentChunk = batches.slice(i, i + 2);
+
+    // 1. Instant Fast-Pass: Check client memory cache and instant dictionary (< 5ms)
+    const immediateTranslations = new Map();
+    const immediateItems = [];
+    for (const item of items) {
+      const trimmed = (item.text || '').trim();
+      const cached = clientTranslationCache.get(`${targetLang}:::${trimmed}`) ||
+                     (Core.lookupDictionary ? Core.lookupDictionary(trimmed, targetLang) : null);
+      if (cached) {
+        immediateTranslations.set(item.id, cached);
+        immediateItems.push(item);
+        clientTranslationCache.set(`${targetLang}:::${trimmed}`, cached);
+      }
+    }
+
+    if (immediateItems.length > 0) {
+      apply(immediateItems, immediateTranslations);
+      translatedCount += immediateItems.length;
+    }
+
+    // 2. Remaining items for network translation
+    const remainingItems = items.filter((item) => !immediateTranslations.has(item.id));
+    if (!remainingItems.length) {
+      return { translatedCount, failed: 0 };
+    }
+
+    // 3. Deduplicate remaining items by text to minimize payload and token usage
+    const { uniqueItems, idToUniqueId } = Core.deduplicate ? Core.deduplicate(remainingItems) : { uniqueItems: remainingItems, idToUniqueId: new Map(remainingItems.map(i => [i.id, i.id])) };
+    const batches = Core.batch(uniqueItems, 35, 8000);
+
+    // 4. Concurrent worker pool (up to 4 parallel batches) for fast execution
+    const CONCURRENCY = 4;
+    for (let i = 0; i < batches.length; i += CONCURRENCY) {
+      const currentChunk = batches.slice(i, i + CONCURRENCY);
       await Promise.all(
         currentChunk.map(async (group) => {
           try {
-            const translations = await fetchTranslations(group, targetLang);
-            apply(group, translations);
-            translatedCount += group.length;
+            const uniqueTranslations = await fetchTranslations(group, targetLang);
+            const fullTranslations = new Map();
+            const itemsToApply = [];
+
+            for (const item of remainingItems) {
+              const uId = idToUniqueId.get(item.id);
+              if (uId && uniqueTranslations.has(uId)) {
+                const trans = uniqueTranslations.get(uId);
+                fullTranslations.set(item.id, trans);
+                itemsToApply.push(item);
+                clientTranslationCache.set(`${targetLang}:::${(item.text || '').trim()}`, trans);
+              }
+            }
+
+            apply(itemsToApply, fullTranslations);
+            translatedCount += itemsToApply.length;
           } catch (error) {
             failed += group.length;
             console.warn('BhashaCore translator batch failed:', error.message);
@@ -459,16 +510,26 @@
       let ttsPayload = null;
       if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
         ttsPayload = await new Promise((resolve) => {
-          chrome.runtime.sendMessage(
-            { type: 'tts-synthesize', text: clean.slice(0, 500), lang },
-            (res) => {
-              if (chrome.runtime.lastError || !res?.ok || !res?.payload) {
-                resolve(null);
-              } else {
-                resolve(res.payload);
+          let settled = false;
+          const done = (val) => { if (!settled) { settled = true; resolve(val); } };
+          try {
+            const ret = chrome.runtime.sendMessage(
+              { type: 'tts-synthesize', text: clean.slice(0, 500), lang },
+              (res) => {
+                if (chrome.runtime.lastError || !res?.ok || !res?.payload) {
+                  done(null);
+                } else {
+                  done(res.payload);
+                }
               }
+            );
+            if (ret && typeof ret.then === 'function') {
+              ret.then((res) => done(res?.ok ? res.payload : null)).catch(() => done(null));
             }
-          );
+          } catch (_) {
+            done(null);
+          }
+          setTimeout(() => done(null), 350);
         });
       }
 
@@ -562,66 +623,78 @@
     const closeBtn = shadow.querySelector('#close');
     if (closeBtn) closeBtn.onclick = () => { stopAllSpeech(); host.remove(); selectionTooltip = null; };
 
-    fetchTranslations([{ id: 'sel_1', text }], targetLang || state.targetLang || 'hi')
-      .then((res) => {
-        const translated = res.get('sel_1') || text;
-        const contentEl = shadow.querySelector('#content');
-        if (contentEl) contentEl.textContent = translated;
-        const speakBtn = shadow.querySelector('#speak');
-        const stopBtn = shadow.querySelector('#stop');
+    const activeLang = targetLang || state.targetLang || 'hi';
+    const setupTooltipActions = (translated) => {
+      const contentEl = shadow.querySelector('#content');
+      if (contentEl) contentEl.textContent = translated;
+      clientTranslationCache.set(`${activeLang}:::${text.trim()}`, translated);
+      const speakBtn = shadow.querySelector('#speak');
+      const stopBtn = shadow.querySelector('#stop');
 
-        function updateTooltipSpeakUI(s) {
-          if (!speakBtn) return;
-          if (s === 'speaking') {
-            speakBtn.textContent = '⏸️ Pause';
-            speakBtn.title = 'Pause reading';
-            if (stopBtn) stopBtn.style.display = 'inline-block';
-          } else if (s === 'paused') {
-            speakBtn.textContent = '▶️ Resume';
-            speakBtn.title = 'Resume reading';
-            if (stopBtn) stopBtn.style.display = 'inline-block';
-          } else {
-            speakBtn.textContent = '🔊 Listen';
-            speakBtn.title = 'Listen aloud';
-            if (stopBtn) stopBtn.style.display = 'none';
+      function updateTooltipSpeakUI(s) {
+        if (!speakBtn) return;
+        if (s === 'speaking') {
+          speakBtn.textContent = '⏸️ Pause';
+          speakBtn.title = 'Pause reading';
+          if (stopBtn) stopBtn.style.display = 'inline-block';
+        } else if (s === 'paused') {
+          speakBtn.textContent = '▶️ Resume';
+          speakBtn.title = 'Resume reading';
+          if (stopBtn) stopBtn.style.display = 'inline-block';
+        } else {
+          speakBtn.textContent = '🔊 Listen';
+          speakBtn.title = 'Listen aloud';
+          if (stopBtn) stopBtn.style.display = 'none';
+        }
+      }
+
+      if (speakBtn) {
+        speakBtn.style.display = 'inline-block';
+        speakBtn.onclick = () => {
+          if (speechState === 'speaking') {
+            pauseSpeech(updateTooltipSpeakUI);
+            return;
           }
-        }
+          if (speechState === 'paused') {
+            resumeSpeech(updateTooltipSpeakUI);
+            return;
+          }
+          speakText(translated, activeLang, updateTooltipSpeakUI);
+        };
+      }
 
-        if (speakBtn) {
-          speakBtn.style.display = 'inline-block';
-          speakBtn.onclick = () => {
-            if (speechState === 'speaking') {
-              pauseSpeech(updateTooltipSpeakUI);
-              return;
-            }
-            if (speechState === 'paused') {
-              resumeSpeech(updateTooltipSpeakUI);
-              return;
-            }
-            speakText(translated, targetLang || state.targetLang || 'hi', updateTooltipSpeakUI);
-          };
-        }
+      if (stopBtn) {
+        stopBtn.onclick = () => {
+          stopAllSpeech(updateTooltipSpeakUI);
+        };
+      }
 
-        if (stopBtn) {
-          stopBtn.onclick = () => {
-            stopAllSpeech(updateTooltipSpeakUI);
-          };
-        }
+      const copyBtn = shadow.querySelector('#copy');
+      if (copyBtn) {
+        copyBtn.style.display = 'inline-block';
+        copyBtn.onclick = () => {
+          navigator.clipboard.writeText(translated);
+          copyBtn.textContent = '✓ Copied';
+          setTimeout(() => { if (copyBtn) copyBtn.textContent = '📋 Copy'; }, 2000);
+        };
+      }
+    };
 
-        const copyBtn = shadow.querySelector('#copy');
-        if (copyBtn) {
-          copyBtn.style.display = 'inline-block';
-          copyBtn.onclick = () => {
-            navigator.clipboard.writeText(translated);
-            copyBtn.textContent = '✓ Copied';
-            setTimeout(() => { if (copyBtn) copyBtn.textContent = '📋 Copy'; }, 2000);
-          };
-        }
-      })
-      .catch((err) => {
-        const contentEl = shadow.querySelector('#content');
-        if (contentEl) contentEl.textContent = 'Translation failed: ' + (err.message || 'Error');
-      });
+    const fastTrans = clientTranslationCache.get(`${activeLang}:::${text.trim()}`) ||
+                      (Core.lookupDictionary ? Core.lookupDictionary(text, activeLang) : null);
+    if (fastTrans) {
+      setupTooltipActions(fastTrans);
+    } else {
+      fetchTranslations([{ id: 'sel_1', text }], activeLang)
+        .then((res) => {
+          const translated = res.get('sel_1') || text;
+          setupTooltipActions(translated);
+        })
+        .catch((err) => {
+          const contentEl = shadow.querySelector('#content');
+          if (contentEl) contentEl.textContent = 'Translation failed: ' + (err.message || 'Error');
+        });
+    }
   }
 
   // Interactive Selection Listener
