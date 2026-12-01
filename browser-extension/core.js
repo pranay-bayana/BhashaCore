@@ -87,6 +87,18 @@
     return { uniqueItems, idToUniqueId };
   }
 
+  function isTranslatableText(text) {
+    if (typeof text !== 'string') return false;
+    const trimmed = text.trim();
+    if (!trimmed || trimmed.length > 800) return false;
+    // Skip pure numbers, currency/dates/punctuation, or symbol-only tokens so we never waste API calls
+    try {
+      return /\p{L}/u.test(trimmed);
+    } catch (_) {
+      return /[A-Za-z\u0900-\u0D7F]/.test(trimmed);
+    }
+  }
+
   function isEligibleText(text, tagName, excluded) {
     return typeof text === 'string' && text.trim().length > 0 && text.trim().length <= 800 &&
       !EXCLUDED_TAGS.has(String(tagName || '').toUpperCase()) && !excluded;
@@ -123,7 +135,7 @@
     return mapped;
   }
 
-  const api = { EXCLUDED_TAGS, DICTIONARY, lookupDictionary, deduplicate, isEligibleText, batch, validateResponse };
+  const api = { EXCLUDED_TAGS, DICTIONARY, lookupDictionary, deduplicate, isTranslatableText, isEligibleText, batch, validateResponse };
   root.BhashaCoreTranslatorCore = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : window);

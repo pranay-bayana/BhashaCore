@@ -32,7 +32,12 @@
   };
 
   function emitStatus(error) {
-    chrome.runtime.sendMessage({ type: 'translation-status', status: state.status, error: error || null }).catch(() => {});
+    try {
+      const ret = chrome?.runtime?.sendMessage?.({ type: 'translation-status', status: state.status, error: error || null }, () => {
+        void chrome?.runtime?.lastError;
+      });
+      if (ret && typeof ret.catch === 'function') ret.catch(() => {});
+    } catch (_) {}
   }
 
   function textSegments(root = document.body) {
@@ -44,6 +49,7 @@
       if (visible(parent) && !excludedElement(parent)) {
         const val = node.nodeValue;
         if (typeof val === 'string' && val.trim().length > 0 && !Core.EXCLUDED_TAGS.has(String(parent.tagName || '').toUpperCase())) {
+          if (Core.isTranslatableText && !Core.isTranslatableText(val)) continue;
           const trimmed = val.trim();
           if (trimmed.length <= 800) {
             segments.push({ kind: 'text', node, text: val, id: `t${segments.length}` });
@@ -66,7 +72,7 @@
         // Do not reuse the text-node predicate: it intentionally excludes all
         // INPUT elements to protect values, while their placeholder/ARIA text
         // is explicitly safe to translate here.
-        if (typeof text === 'string' && text.trim() && text.trim().length <= 800) {
+        if (typeof text === 'string' && text.trim() && text.trim().length <= 800 && (!Core.isTranslatableText || Core.isTranslatableText(text))) {
           segments.push({ kind: 'attribute', element, name, text, id: `a${offset + segments.length}` });
         }
       }
@@ -80,8 +86,9 @@
   }
 
   async function fetchTranslations(items, targetLang) {
-    // 1. Try delegating to background service worker (proper MV3 origin & host permissions)
-    if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+    // 1. Delegate to background service worker when running inside Chrome MV3 runtime (chrome.runtime.id is set).
+    //    The service worker holds host_permissions, bypassing external website CSP, CORS, and HTTPS Mixed-Content blocks.
+    if (typeof chrome !== 'undefined' && chrome.runtime?.id && chrome.runtime?.sendMessage) {
       try {
         const bgRes = await new Promise((resolve) => {
           let settled = false;
@@ -103,7 +110,8 @@
           } catch (_) {
             done(null);
           }
-          setTimeout(() => done(null), 350);
+          // Generous 28s safety timeout so real LLM translations never get aborted prematurely
+          setTimeout(() => done(null), 28000);
         });
 
         if (bgRes?.ok && bgRes.payload) {
@@ -118,7 +126,7 @@
       }
     }
 
-    // 2. Direct fetch fallback with multi-server retry
+    // 2. Direct fetch fallback (used in test harnesses or if background worker was unavailable)
     const { apiBaseUrl } = await chrome.storage.local.get({ apiBaseUrl: DEFAULT_API_BASE });
     const targetUrl = ALLOWED_API_BASES.has(apiBaseUrl) ? apiBaseUrl : DEFAULT_API_BASE;
     const backupUrl = targetUrl.includes('127.0.0.1') ? 'https://bhashacore.onrender.com' : 'http://127.0.0.1:8001';
@@ -149,8 +157,11 @@
         const value = translated.get(item.id);
         if (!value) continue;
         if (item.kind === 'text' && item.node.isConnected) {
-          if (!state.originals.has(item.node)) state.originals.set(item.node, item.node.nodeValue);
-          item.node.nodeValue = value;
+          const orig = item.node.nodeValue || '';
+          if (!state.originals.has(item.node)) state.originals.set(item.node, orig);
+          const lead = orig.match(/^\s*/)?.[0] || '';
+          const trail = orig.match(/\s*$/)?.[0] || '';
+          item.node.nodeValue = `${lead}${value.trim()}${trail}`;
         } else if (item.kind === 'attribute' && item.element.isConnected) {
           if (!state.attributeOriginals.has(item.element)) state.attributeOriginals.set(item.element, new Map());
           const originals = state.attributeOriginals.get(item.element);
@@ -161,6 +172,31 @@
     } finally {
       state.applying = false;
       state.observer?.takeRecords();
+    }
+  }
+
+  // Binary-split retry helper: if a batch hits a transient truncation/format error,
+  // bisect and retry smaller sub-batches so valid segments always succeed.
+  async function fetchTranslationsResilient(group, targetLang) {
+    try {
+      return await fetchTranslations(group, targetLang);
+    } catch (err) {
+      if (group.length <= 1) {
+        throw err;
+      }
+      const mid = Math.ceil(group.length / 2);
+      const merged = new Map();
+      const parts = await Promise.allSettled([
+        fetchTranslationsResilient(group.slice(0, mid), targetLang),
+        fetchTranslationsResilient(group.slice(mid), targetLang),
+      ]);
+      for (const p of parts) {
+        if (p.status === 'fulfilled') {
+          for (const [k, v] of p.value) merged.set(k, v);
+        }
+      }
+      if (merged.size === 0) throw err;
+      return merged;
     }
   }
 
@@ -194,18 +230,19 @@
       return { translatedCount, failed: 0 };
     }
 
-    // 3. Deduplicate remaining items by text to minimize payload and token usage
+    // 3. Deduplicate remaining items by text and group into compact batches (12 items / 1,600 chars)
+    //    so Indic script expansion never hits LLM output token limits.
     const { uniqueItems, idToUniqueId } = Core.deduplicate ? Core.deduplicate(remainingItems) : { uniqueItems: remainingItems, idToUniqueId: new Map(remainingItems.map(i => [i.id, i.id])) };
-    const batches = Core.batch(uniqueItems, 35, 8000);
+    const batches = Core.batch(uniqueItems, 12, 1600);
 
-    // 4. Concurrent worker pool (up to 4 parallel batches) for fast execution
+    // 4. Concurrent worker pool (up to 4 parallel batches) for fast full-page translation
     const CONCURRENCY = 4;
     for (let i = 0; i < batches.length; i += CONCURRENCY) {
       const currentChunk = batches.slice(i, i + CONCURRENCY);
       await Promise.all(
         currentChunk.map(async (group) => {
           try {
-            const uniqueTranslations = await fetchTranslations(group, targetLang);
+            const uniqueTranslations = await fetchTranslationsResilient(group, targetLang);
             const fullTranslations = new Map();
             const itemsToApply = [];
 
@@ -219,8 +256,12 @@
               }
             }
 
-            apply(itemsToApply, fullTranslations);
-            translatedCount += itemsToApply.length;
+            if (itemsToApply.length > 0) {
+              apply(itemsToApply, fullTranslations);
+              translatedCount += itemsToApply.length;
+            }
+            const missedInGroup = group.filter((g) => !uniqueTranslations.has(g.id)).length;
+            if (missedInGroup > 0) failed += missedInGroup;
           } catch (error) {
             failed += group.length;
             console.warn('BhashaCore translator batch failed:', error.message);
@@ -508,7 +549,7 @@
     // 2. FALLBACK PATH: Remote Neural TTS via background service worker or direct fetch
     try {
       let ttsPayload = null;
-      if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+      if (typeof chrome !== 'undefined' && chrome.runtime?.id && chrome.runtime?.sendMessage) {
         ttsPayload = await new Promise((resolve) => {
           let settled = false;
           const done = (val) => { if (!settled) { settled = true; resolve(val); } };
@@ -529,7 +570,7 @@
           } catch (_) {
             done(null);
           }
-          setTimeout(() => done(null), 350);
+          setTimeout(() => done(null), 20000);
         });
       }
 

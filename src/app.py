@@ -621,6 +621,10 @@ def _translate_segments(target_lang: str, segments: list[dict[str, str]]) -> lis
     # Tier 1 & 2: Instant Cache & Dictionary Resolution (< 0.1ms)
     for s in segments:
         text = s.get("text", "")
+        # Preserve pure numbers, punctuation, or non-alphabetic tokens verbatim without spending LLM tokens
+        if not any(ch.isalpha() for ch in text):
+            resolved[s["id"]] = text.strip() or text
+            continue
         cached = _get_cached_translation(target_lang, text)
         if cached is not None:
             resolved[s["id"]] = cached
@@ -643,32 +647,46 @@ def _translate_segments(target_lang: str, segments: list[dict[str, str]]) -> lis
     lang_meta = LANGS.get(target_lang, LANGS.get("hi", {"name": "Hindi", "script": "Devanagari"}))
     language_name = lang_meta["name"]
     script_name = lang_meta.get("script", "native")
+    system_prompt = (
+        f"You are a professional, expert multilingual website translator specializing in Indian languages. "
+        f"Translate every input text segment accurately, naturally, and fluently into {language_name} "
+        f"(written in {script_name} script for Indic languages, or English for en).\n"
+        f"Guidelines:\n"
+        f"1. Produce native, grammatically correct, publication-quality {language_name}.\n"
+        f"2. Retain original meaning, entity names, URLs, numbers, formatting, and technical terms.\n"
+        f"3. Return ONLY valid JSON with this exact schema: "
+        '{"translations":[{"id":"input id","text":"translated text"}]}. '
+        f"Never add markdown explanations or conversational text."
+    )
 
-    payload = json.dumps(unresolved, ensure_ascii=False, separators=(",", ":"))
-    messages = [
-        {
-            "role": "system",
-            "content": (
-                f"You are a professional, expert multilingual website translator specializing in Indian languages. "
-                f"Translate every input text segment accurately, naturally, and fluently into {language_name} "
-                f"(written in {script_name} script for Indic languages, or English for en).\n"
-                f"Guidelines:\n"
-                f"1. Produce native, grammatically correct, publication-quality {language_name}.\n"
-                f"2. Retain original meaning, entity names, URLs, numbers, formatting, and technical terms.\n"
-                f"3. Return ONLY valid JSON with this exact schema: "
-                '{"translations":[{"id":"input id","text":"translated text"}]}. '
-                f"Never add markdown explanations or conversational text."
-            ),
-        },
-        {"role": "user", "content": payload},
-    ]
+    # Chunk large requests internally so Indic scripts (which expand ~3.4x in token count)
+    # never overflow or truncate JSON mid-response.
+    chunks: list[list[dict[str, str]]] = []
+    cur_chunk: list[dict[str, str]] = []
+    cur_chars = 0
+    for seg in unresolved:
+        seg_len = len(seg.get("text", ""))
+        if cur_chunk and (len(cur_chunk) >= 15 or cur_chars + seg_len > 2500):
+            chunks.append(cur_chunk)
+            cur_chunk = []
+            cur_chars = 0
+        cur_chunk.append(seg)
+        cur_chars += seg_len
+    if cur_chunk:
+        chunks.append(cur_chunk)
 
-    content = _live_provider_answer(messages, max_tokens=min(2048, MAX_OUT_TOKENS))
-    llm_results = _parse_translation_result(content, {segment["id"] for segment in unresolved}, unresolved)
-    for item in llm_results:
-        resolved[item["id"]] = item["text"]
-        original_text = next((s["text"] for s in unresolved if s["id"] == item["id"]), "")
-        _set_cached_translation(target_lang, original_text, item["text"])
+    for chunk in chunks:
+        payload = json.dumps(chunk, ensure_ascii=False, separators=(",", ":"))
+        messages = [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": payload},
+        ]
+        content = _live_provider_answer(messages, max_tokens=max(4096, MAX_OUT_TOKENS))
+        llm_results = _parse_translation_result(content, {segment["id"] for segment in chunk}, chunk)
+        for item in llm_results:
+            resolved[item["id"]] = item["text"]
+            original_text = next((s["text"] for s in chunk if s["id"] == item["id"]), "")
+            _set_cached_translation(target_lang, original_text, item["text"])
 
     return [{"id": s["id"], "text": resolved.get(s["id"], s.get("text", ""))} for s in segments]
 

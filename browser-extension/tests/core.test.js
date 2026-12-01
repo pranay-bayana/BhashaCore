@@ -52,3 +52,11 @@ test('deduplicate merges repeated text nodes and maps unique identifiers', () =>
   assert.equal(idToUniqueId.get('t1'), idToUniqueId.get('t4'));
   assert.equal(idToUniqueId.get('t2'), idToUniqueId.get('t5'));
 });
+
+test('isTranslatableText filters pure numbers and symbols while keeping words in any script', () => {
+  assert.equal(Core.isTranslatableText('2026'), false);
+  assert.equal(Core.isTranslatableText(' | '), false);
+  assert.equal(Core.isTranslatableText('[12]'), false);
+  assert.equal(Core.isTranslatableText('Welcome'), true);
+  assert.equal(Core.isTranslatableText('నమస్కారం'), true);
+});

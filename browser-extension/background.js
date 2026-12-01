@@ -23,6 +23,8 @@ async function handleTranslation(message) {
   let lastErr = null;
   for (const url of [primaryUrl, backupUrl]) {
     try {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), 25000) : null;
       const response = await fetch(`${url}/api/translate`, {
         method: 'POST',
         headers: {
@@ -32,8 +34,9 @@ async function handleTranslation(message) {
         body: JSON.stringify({
           target_lang: message.targetLang,
           segments: message.segments
-        })
-      });
+        }),
+        signal: controller?.signal,
+      }).finally(() => { if (timer) clearTimeout(timer); });
 
       const payload = await response.json().catch(() => null);
       if (!response.ok) {
